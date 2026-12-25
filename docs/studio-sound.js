@@ -1,4 +1,4 @@
-// v0.80.0: deterministic 8 s scene soundtracks for the Animation studio.
+// v0.81.0: deterministic 8 s scene soundtracks for the Animation studio.
 // Pure JavaScript: renders stereo 48 kHz Float32 PCM from fixed formulas, with
 // the same loop fade as the scenes (fade in 0..0.45 s, fade out to 7.80 s).
 // The page plays the buffer through Web Audio into the recorded stream; the

@@ -23,6 +23,7 @@
   var outputEl = document.getElementById("pg-output");
   var errorEl = document.getElementById("pg-error");
   var statusEl = document.getElementById("pg-status");
+  var announceEl = document.getElementById("pg-announce");
 
   var state = {
     presetId: PRESETS.length ? PRESETS[0].id : "",
@@ -110,6 +111,19 @@
 
   function setStatus(text) {
     statusEl.textContent = text;
+  }
+
+  function announce(text) {
+    if (!announceEl) return;
+    announceEl.textContent = "";
+    setTimeout(function () { announceEl.textContent = text; }, 20);
+  }
+
+  function locFromText(text) {
+    var m = /line[^\d]*(\d+)[^\n]*?column[^\d]*(\d+)/i.exec(text);
+    if (m) return { line: m[1], col: m[2] };
+    m = /:(\d+):(\d+)\b/.exec(text);
+    return m ? { line: m[1], col: m[2] } : null;
   }
 
   function clearOutput() {
@@ -312,7 +326,12 @@
     p.className = "pg-error-plain";
     p.textContent = text;
     errorEl.appendChild(p);
-    setStatus(status);
+    var loc = locFromText(text);
+    var spoken = loc
+      ? "Runtime error at line " + loc.line + ", column " + loc.col + ": " + text
+      : "Runtime error: " + text + " No line and column were reported.";
+    setStatus(loc ? "Runtime error at line " + loc.line + ", column " + loc.col + "." : status);
+    announce(spoken);
   }
 
   function showDiagnostics(result, compileMs) {
@@ -347,10 +366,12 @@
         errorEl.appendChild(b);
       })(diagnostics[i]);
     }
-    var status = "Compile failed";
-    if (result.code) status += " (" + result.code + ")";
+    var first = diagnostics[0] || { file: result.file || "project", line: result.line || 1, col: result.col || 1, code: result.code || "E0400", message: result.message || "Compile error." };
+    var loc = (first.file || "project") + " line " + (first.line || 1) + ", column " + (first.col || 1);
+    var status = "Compile failed at " + loc + " (" + (first.code || "E0400") + ")";
     status += compileMs !== null ? " in " + compileMs + " ms." : ".";
     setStatus(status);
+    announce("Compile failed at " + loc + ": " + (first.message || "Compile error.") + (diagnostics.length > 1 ? " " + diagnostics.length + " errors." : ""));
   }
 
   function jumpTo(d) {
@@ -437,7 +458,9 @@
     if (runSeqNow !== runSeq) return;
     runMs = Math.max(1, Math.round(now() - runStart));
     renderLines();
-    writeStatus();
+    var lineWord = lines.length === 1 ? "line" : "lines";
+    setStatus("Run finished, exit 0, output " + lines.length + " " + lineWord + " · Compile " + compileMs + " ms · Run " + runMs + " ms · Wasm " + wasmSize + " B");
+    announce("Run finished, exit 0, output " + lines.length + " " + lineWord + " in " + runMs + " ms.");
     saveProject();
   }
 
@@ -466,8 +489,14 @@
     file.source = sourceEl.value;
     markModified();
   });
+  var tabEscape = false;
   sourceEl.addEventListener("keydown", function (e) {
-    if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.key === "Escape") {
+      tabEscape = true;
+      setStatus("Editor escape on. Press Tab to leave the editor.");
+      return;
+    }
+    if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !tabEscape) {
       e.preventDefault();
       var start = sourceEl.selectionStart;
       var end = sourceEl.selectionEnd;
@@ -478,8 +507,13 @@
         file.source = sourceEl.value;
         markModified();
       }
+      setStatus("Inserted two spaces. Press Escape then Tab to leave the editor.");
+      return;
     }
+    if (e.key === "Tab") tabEscape = false;
   });
+  sourceEl.addEventListener("blur", function () { tabEscape = false; });
+  sourceEl.addEventListener("focus", function () { tabEscape = false; });
   document.addEventListener("keydown", function (e) {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();

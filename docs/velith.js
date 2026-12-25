@@ -2457,22 +2457,24 @@
     return Promise.resolve(legacyCopy(text));
   }
 
-  /** Bind the dark/light theme switch on tool pages that do not call boot(). */
+  /** Theme is owned by theme.js (three token themes, saved choice, first-visit preference). */
   function initTheme() {
+    if (window.VelithTheme) { window.VelithTheme.apply(window.VelithTheme.get(), false); return; }
     var docEl = document.documentElement;
     var themeBtn = document.getElementById("themeBtn");
     var themeTxt = document.getElementById("themeTxt");
     function applyTheme(t) {
       docEl.setAttribute("data-theme", t);
-      if (themeTxt) themeTxt.textContent = t === "dark" ? "Dark" : "Light";
-      if (themeBtn) themeBtn.setAttribute("aria-label", t === "dark" ? "Switch to light theme" : "Switch to dark theme");
+      if (themeTxt) themeTxt.textContent = t === "dark" ? "Dark" : t === "light" ? "Light" : "High contrast";
+      if (themeBtn) themeBtn.setAttribute("aria-label", "Switch theme");
     }
     var savedTheme = null;
     try { savedTheme = localStorage.getItem("velith-theme"); } catch (e) {}
-    applyTheme(savedTheme === "light" ? "light" : "dark");
+    applyTheme(savedTheme === "light" ? "light" : savedTheme === "high-contrast" ? "high-contrast" : "dark");
     if (themeBtn) {
       themeBtn.addEventListener("click", function () {
-        var next = docEl.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        var cur = docEl.getAttribute("data-theme");
+        var next = cur === "dark" ? "light" : cur === "light" ? "high-contrast" : "dark";
         applyTheme(next);
         try { localStorage.setItem("velith-theme", next); } catch (e) {}
       });
@@ -2492,6 +2494,13 @@
     var states = {};
     var toastEl = document.getElementById("toast");
     var toastTimer = null;
+    var labLive = document.getElementById("lab-live");
+    var activeLab = "";
+    function announceLab(text) {
+      if (!labLive) return;
+      labLive.textContent = "";
+      setTimeout(function () { labLive.textContent = text; }, 20);
+    }
 
     function toast(msg) {
       if (!toastEl) return;
@@ -2538,6 +2547,7 @@
       if (st.trainTimer) {
         clearInterval(st.trainTimer);
         st.trainTimer = null;
+        announceLab("Training demo stopped: " + st.name + ".");
       }
       st.playing = false;
     }
@@ -2590,6 +2600,7 @@
       st.cpIndex = 0;
       st.playing = true;
       renderCheckpoint(st, checkpoints[0]);
+      announceLab("Training demo started: " + st.name + ".");
       st.trainTimer = setInterval(function () {
         if (!st.playing) return;
         st.cpIndex += 1;
@@ -2608,6 +2619,7 @@
     function runForm(st, silent) {
       clearErrors(st);
       if (!st.program) return;
+      if (!silent) announceLab("Demo started: " + st.name + ".");
       var args = [];
       var bad = null;
       for (var i = 0; i < st.controls.length; i++) {
@@ -2660,6 +2672,7 @@
           st.result.textContent = "Fix the marked field, then run again.";
           st.result.classList.add("is-error");
           if (st.time) st.time.textContent = "";
+          announceLab("Demo stopped: " + st.name + ". Fix the marked field, then run again.");
           bad.focus();
         }
         return;
@@ -2685,10 +2698,12 @@
         st.result.textContent = text;
         st.result.classList.remove("is-error");
         if (st.time) st.time.textContent = "call " + (ended - started).toFixed(2) + " ms";
+        if (!silent) announceLab("Demo finished: " + st.name + ".");
       } catch (err) {
         st.result.textContent = plainError(err);
         st.result.classList.add("is-error");
         if (st.time) st.time.textContent = "";
+        announceLab("Demo stopped: " + st.name + ". " + plainError(err));
       }
     }
 
@@ -2809,6 +2824,8 @@
 
     async function activate(name, updateHash) {
       if (names.indexOf(name) < 0) name = names[0];
+      var previousLab = activeLab;
+      activeLab = name;
       Object.keys(states).forEach(function (n) {
         if (n !== name && states[n]) stopTraining(states[n]);
       });
@@ -2828,27 +2845,17 @@
         st.auto = true;
         runForm(st, true);
       }
+      if (previousLab && previousLab !== name) announceLab("Demo stopped: " + previousLab + ". Demo started: " + name + ".");
+      else announceLab("Demo started: " + name + ".");
     }
 
-    // theme switch, saved in localStorage
+    // Theme is owned by theme.js; bind the legacy header control through it.
     var themeBtn = document.getElementById("themeBtn");
     var themeTxt = document.getElementById("themeTxt");
-
-    function applyTheme(t) {
-      docEl.setAttribute("data-theme", t);
-      if (themeTxt) themeTxt.textContent = t === "dark" ? "Dark" : "Light";
-      if (themeBtn) themeBtn.setAttribute("aria-label", t === "dark" ? "Switch to light theme" : "Switch to dark theme");
-    }
-
-    var savedTheme = null;
-    try { savedTheme = localStorage.getItem("velith-theme"); } catch (e) {}
-    applyTheme(savedTheme === "light" ? "light" : "dark");
-    if (themeBtn) {
+    if (themeBtn && window.VelithTheme) {
       themeBtn.addEventListener("click", function () {
-        var next = docEl.getAttribute("data-theme") === "dark" ? "light" : "dark";
-        applyTheme(next);
-        try { localStorage.setItem("velith-theme", next); } catch (e) {}
-        toast(next === "light" ? "Light theme on" : "Dark theme on");
+        window.VelithTheme.cycle();
+        if (toastEl) toast((window.VelithTheme.LABEL[window.VelithTheme.get()] || "Dark") + " theme on");
       });
     }
 

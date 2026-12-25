@@ -7,19 +7,7 @@
   <meta http-equiv="refresh" content="0; url=index.html#ledger">
   <link rel="canonical" href="index.html#ledger">
   <script>location.replace("index.html#ledger");</script>
-  <script>
-    (function () {
-      var t = null;
-      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      var mode = t === "light" ? "light" : "dark";
-      var el = document.documentElement;
-      el.setAttribute("data-theme", mode);
-      el.setAttribute("data-color-mode", mode);
-      el.setAttribute("data-dark-theme", "dark");
-      el.setAttribute("data-light-theme", "light");
-      el.style.colorScheme = mode;
-    })();
-  </script>
+<script src="theme.js"></script>
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">

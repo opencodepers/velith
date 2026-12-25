@@ -161,3 +161,69 @@
   }
 :where(body:not(.home-chrome)) [data-vc="button"]:active:not(:disabled){transform:none}
 }
+
+/* Shared table: real docs tables and the design-system token table. */
+:where(body:not(.home-chrome)) [data-vc="table"]{
+  width:100%;border-collapse:collapse;font-size:13.5px;line-height:1.5;
+  color:var(--v-color-ice);border-color:var(--v-color-line);
+}
+:where(body:not(.home-chrome)) [data-vc="table"] th{
+  text-align:left;font:600 11px/1.4 var(--v-font-mono);letter-spacing:.06em;text-transform:uppercase;
+  color:var(--v-color-titanium);padding:var(--v-space-2) var(--v-space-3);border-bottom:1px solid var(--v-color-line-strong);
+}
+:where(body:not(.home-chrome)) [data-vc="table"] td{
+  padding:var(--v-space-2) var(--v-space-3);border-bottom:1px solid var(--v-color-line);vertical-align:top;
+}
+:where(body:not(.home-chrome)) [data-vc="table"] tbody tr:hover{background:var(--v-color-ink-a06)}
+
+/* Shared tabs: role=tablist wrapper and role=tab buttons (home source tabs). */
+:where(body:not(.home-chrome)) [data-vc="tabs"]{display:flex;flex-wrap:wrap;gap:var(--v-space-1)}
+:where(body:not(.home-chrome)) [data-vc="tab"],
+:where(body:not(.home-chrome)) [role="tab"][data-vc="tab"]{
+  appearance:none;border:1px solid transparent;background:transparent;color:var(--v-color-titanium);
+  font:500 12px/1 var(--v-font-mono);letter-spacing:.04em;padding:var(--v-space-2) var(--v-space-3);border-radius:var(--v-radius-sm);cursor:pointer;
+}
+:where(body:not(.home-chrome)) [role="tab"][data-vc="tab"][aria-selected="true"]{
+  background:var(--v-color-ice);color:var(--v-color-void);border-color:var(--v-color-ice);
+}
+:where(body:not(.home-chrome)) [role="tab"][data-vc="tab"]:hover{border-color:var(--v-color-line-strong);color:var(--v-color-ice)}
+
+/* Shared dialog surface: mobile menu and Sheets CSV panel (position comes from the page). */
+:where(body:not(.home-chrome)) [role="dialog"][data-vc="dialog"]{
+  background-color:var(--v-color-surface);color:var(--v-color-ice);
+  border:1px solid var(--v-color-line-strong);border-radius:var(--v-radius-md);
+}
+:where(body:not(.home-chrome)) .ds-dialog-example{padding:var(--v-space-4);box-shadow:none}
+
+/* Shared tooltip: hover/focus text from data-tip; no title attribute needed. */
+:where(body:not(.home-chrome)) [data-vc="tooltip"]{position:relative;display:inline-flex}
+:where(body:not(.home-chrome)) [data-vc="tooltip"][data-tip]::after{
+  content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);
+  z-index:95;width:max-content;max-width:230px;white-space:normal;text-align:center;
+  padding:6px 9px;border-radius:var(--v-radius-sm);border:1px solid var(--v-color-line-strong);
+  background:var(--v-color-ice);color:var(--v-color-void);
+  font:500 11px/1.35 var(--v-font-body);letter-spacing:0;text-transform:none;
+  opacity:0;visibility:hidden;pointer-events:none;transition:opacity var(--v-duration-fast) var(--v-ease-standard),visibility var(--v-duration-fast);
+}
+:where(body:not(.home-chrome)) [data-vc="tooltip"]:hover::after,
+:where(body:not(.home-chrome)) [data-vc="tooltip"]:focus-within::after{opacity:1;visibility:visible}
+
+/* Shared progress / meter: native progress and role=progressbar meters. */
+:where(body:not(.home-chrome)) progress[data-vc="progress"]{
+  width:100%;height:8px;accent-color:var(--v-color-ice);border:0;border-radius:999px;background:var(--v-color-line);overflow:hidden;
+}
+:where(body:not(.home-chrome)) [role="progressbar"][data-vc="progress"]{
+  display:block;height:6px;border-radius:999px;background:var(--v-color-line);overflow:hidden;
+}
+:where(body:not(.home-chrome)) [role="progressbar"][data-vc="progress"] > i{display:block;height:100%;background:var(--v-color-ice)}
+
+/* Shared breadcrumb: the 40 documentation pages and the design-system example. */
+:where(body:not(.home-chrome)) [data-vc="breadcrumb"] ol{
+  display:flex;flex-wrap:wrap;align-items:center;gap:var(--v-space-2);list-style:none;margin:0;padding:0;font-size:12.5px;
+}
+:where(body:not(.home-chrome)) [data-vc="breadcrumb"] li+li::before{
+  content:"/";color:var(--v-color-titanium);margin-right:var(--v-space-2);
+}
+:where(body:not(.home-chrome)) [data-vc="breadcrumb"] a{color:var(--v-color-titanium);text-decoration:none}
+:where(body:not(.home-chrome)) [data-vc="breadcrumb"] a:hover{color:var(--v-color-ice);text-decoration:underline}
+:where(body:not(.home-chrome)) [data-vc="breadcrumb"] [aria-current="page"]{color:var(--v-color-ice)}

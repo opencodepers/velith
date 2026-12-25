@@ -3,22 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="theme.js"></script>
 <title>Velith Design System · Primer</title>
 <meta name="description" content="The Velith design system on GitHub Primer: vendored @primer packages, real Primer components and tokens, light and dark themes, and no build step at page load.">
 <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
-<script>
-  (function () {
-    var t = null;
-    try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-    var mode = t === "light" ? "light" : "dark";
-    var el = document.documentElement;
-    el.setAttribute("data-theme", mode);
-    el.setAttribute("data-color-mode", mode);
-    el.setAttribute("data-dark-theme", "dark");
-    el.setAttribute("data-light-theme", "light");
-    el.style.colorScheme = mode;
-  })();
-</script>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="components.css">
 <link rel="stylesheet" href="vendor/primer-primitives.css">
@@ -65,8 +53,8 @@
   @media (max-width:900px){
     .rail{
       overflow-x:auto;
-      -webkit-mask-image:linear-gradient(to right, black calc(100% - 28px), rgba(0,0,0,.2));
-      mask-image:linear-gradient(to right, black calc(100% - 28px), rgba(0,0,0,.2));
+      -webkit-mask-image:linear-gradient(to right, black calc(100% - 28px), var(--v-color-black-a02));
+      mask-image:linear-gradient(to right, black calc(100% - 28px), var(--v-color-black-a02));
     }
     .rail::-webkit-scrollbar{height:6px}
     .rail nav{flex-direction:row; flex-wrap:nowrap}
@@ -95,9 +83,7 @@
       <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
       <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
       <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html" data-vc="button" data-variant="quiet">Playground</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
-        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
-      </button>
+      <div class="theme-switch" role="group" aria-label="Theme"><button type="button" data-theme-set="dark" data-vc="toggle" data-variant="quiet" aria-pressed="true">Dark</button><button type="button" data-theme-set="light" data-vc="toggle" data-variant="quiet" aria-pressed="false">Light</button><button type="button" data-theme-set="high-contrast" data-vc="toggle" data-variant="quiet" aria-pressed="false">High contrast</button></div>
     </div>
   </header>
 
@@ -122,7 +108,7 @@
     </aside>
 
     <main id="main" class="ds-main container-xl" tabindex="-1">
-      <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Design system</li></ol></nav>
+      <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap" data-vc="breadcrumb"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Design system</li></ol></nav>
 
       <section class="ds-section" id="overview" aria-labelledby="ds-title">
         <p class="kicker Text text-small color-fg-muted">Design system / GitHub Primer · vendored packages</p>
@@ -170,7 +156,7 @@
         <div class="Subhead"><h3 class="Subhead-heading Subhead-heading--medium" id="site-tokens-title">Velith site tokens · <code>tokens.css</code></h3><div class="Subhead-description">One source for the colour, type, space, radius, focus ring and motion values used by the home page, the inner pages and the shared components. Live values below are read from <code>tokens.css</code> at page load; the last column says where each token is used.</div></div>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Velith site tokens">
           <div class="markdown-body">
-            <table class="ds-token-table">
+            <table class="ds-token-table" data-vc="table">
               <thead><tr><th>Token</th><th>Live value</th><th>Where it is used</th></tr></thead>
               <tbody>
             <tr data-token-row="--v-color-void"><td><code>--v-color-void</code></td><td><output data-token-value>—</output></td><td>Void Black: home background and text on Ice; shared button text; field and select background.</td></tr>
@@ -231,7 +217,68 @@
             <tr data-token-row="--v-duration-reveal"><td><code>--v-duration-reveal</code></td><td><output data-token-value>—</output></td><td>900 ms: home scroll reveal opacity and transform.</td></tr>
             <tr data-token-row="--v-duration-reveal-long"><td><code>--v-duration-reveal-long</code></td><td><output data-token-value>—</output></td><td>1200 ms: home scroll reveal clip line.</td></tr>
             <tr data-token-row="--v-ease-out"><td><code>--v-ease-out</code></td><td><output data-token-value>—</output></td><td>Shared ease-out curve: home reveal and shared control transitions.</td></tr>
-              </tbody>
+            <tr data-token-row="--v-color-ice-a042"><td><code>--v-color-ice-a042</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ice-a07"><td><code>--v-color-ice-a07</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-shade-01"><td><code>--v-color-shade-01</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-light-05"><td><code>--v-color-light-05</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ink-a058"><td><code>--v-color-ink-a058</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ice-a036"><td><code>--v-color-ice-a036</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ice-a01"><td><code>--v-color-ice-a01</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-deep-01"><td><code>--v-color-deep-01</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ink-a005"><td><code>--v-color-ink-a005</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ink-a028"><td><code>--v-color-ink-a028</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ink-a096"><td><code>--v-color-ink-a096</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ink-a06"><td><code>--v-color-ink-a06</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ice-a086"><td><code>--v-color-ice-a086</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ink-a065"><td><code>--v-color-ink-a065</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ice-a016"><td><code>--v-color-ice-a016</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ice-a022"><td><code>--v-color-ice-a022</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-titanium-a0055"><td><code>--v-color-titanium-a0055</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-black-a042"><td><code>--v-color-black-a042</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ice-a004"><td><code>--v-color-ice-a004</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ice-a006"><td><code>--v-color-ice-a006</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-titanium-a032"><td><code>--v-color-titanium-a032</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-titanium-a046"><td><code>--v-color-titanium-a046</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-metal-01"><td><code>--v-color-metal-01</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-metal-02"><td><code>--v-color-metal-02</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-metal-03"><td><code>--v-color-metal-03</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-deep-02"><td><code>--v-color-deep-02</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-deep-03"><td><code>--v-color-deep-03</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-deep-04"><td><code>--v-color-deep-04</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-mid-01"><td><code>--v-color-mid-01</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-shade-02"><td><code>--v-color-shade-02</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-shade-03"><td><code>--v-color-shade-03</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-shade-04"><td><code>--v-color-shade-04</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-mid-02"><td><code>--v-color-mid-02</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-deep-05"><td><code>--v-color-deep-05</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-titanium-a007"><td><code>--v-color-titanium-a007</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-black-a045"><td><code>--v-color-black-a045</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-titanium-a028"><td><code>--v-color-titanium-a028</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-titanium-a05"><td><code>--v-color-titanium-a05</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-black-a04"><td><code>--v-color-black-a04</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-titanium-a016"><td><code>--v-color-titanium-a016</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-titanium-a01"><td><code>--v-color-titanium-a01</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-shade-05"><td><code>--v-color-shade-05</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ink-a045"><td><code>--v-color-ink-a045</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ice-a078"><td><code>--v-color-ice-a078</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ink-a056"><td><code>--v-color-ink-a056</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ink-a004"><td><code>--v-color-ink-a004</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ink-a026"><td><code>--v-color-ink-a026</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-deep-06"><td><code>--v-color-deep-06</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-deep-07"><td><code>--v-color-deep-07</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-pink-a03"><td><code>--v-color-pink-a03</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-pink-a012"><td><code>--v-color-pink-a012</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ink-a042"><td><code>--v-color-ink-a042</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ink-a002"><td><code>--v-color-ink-a002</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ink-a055"><td><code>--v-color-ink-a055</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-ink-a097"><td><code>--v-color-ink-a097</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-black-a02"><td><code>--v-color-black-a02</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-metal-04"><td><code>--v-color-metal-04</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-black-a055"><td><code>--v-color-black-a055</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-deep-a072"><td><code>--v-color-deep-a072</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by theme token.</td></tr>
+            <tr data-token-row="--v-color-head-bg"><td><code>--v-color-head-bg</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by .site-head.</td></tr>
+            <tr data-token-row="--v-color-head-stuck"><td><code>--v-color-head-stuck</code></td><td><output data-token-value>—</output></td><td>Colour token mapped by the active theme; used by .site-head.is-stuck.</td></tr>
+          </tbody>
             </table>
           </div>
         </div>
@@ -300,7 +347,7 @@
           <div class="Box">
             <div class="Box-header"><h3 class="Box-title">Breadcrumb</h3></div>
             <div class="Box-body">
-              <nav aria-label="Breadcrumb example" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item"><a href="built.html">Built with Velith</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Design system</li></ol></nav>
+              <nav aria-label="Breadcrumb example" class="breadcrumb d-flex flex-items-center flex-wrap" data-vc="breadcrumb"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item"><a href="built.html">Built with Velith</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Design system</li></ol></nav>
             </div>
           </div>
         </div>
@@ -352,7 +399,7 @@
         <div class="Subhead"><h3 class="Subhead-heading Subhead-heading--medium">Table</h3></div>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Primer component class names">
           <div class="markdown-body">
-            <table>
+            <table data-vc="table">
               <thead><tr><th>Primer component</th><th>Static class used here</th><th>Where it appears</th></tr></thead>
               <tbody>
                 <tr><td>Box</td><td><code>.Box</code>, <code>.Box-header</code>, <code>.Box-body</code>, <code>.Box-row</code>, <code>.Box-footer</code></td><td>Cards, tool panels, design system</td></tr>
@@ -363,7 +410,7 @@
           </div>
         </div>
 
-        <div class="Subhead"><h3 class="Subhead-heading Subhead-heading--medium" id="shared-title">Shared site components</h3><div class="Subhead-description">Seven shared site components, one markup pattern each (<code>data-vc</code> + <code>data-variant</code>), styled by <code>components.css</code> from <code>tokens.css</code>. Focus, hover, disabled, pressed and reduced-motion states are in that one file.</div></div>
+        <div class="Subhead"><h3 class="Subhead-heading Subhead-heading--medium" id="shared-title">Shared site components</h3><div class="Subhead-description">Thirteen shared site components, one markup pattern each (<code>data-vc</code> + <code>data-variant</code>), styled by <code>components.css</code> from <code>tokens.css</code>. Focus, hover, disabled, pressed and reduced-motion states are in that one file.</div></div>
         <div class="ds-grid" data-shared-components>
           <div class="Box"><div class="Box-header"><h3 class="Box-title">Button</h3></div><div class="Box-body">
             <div class="ds-demo-row">
@@ -403,7 +450,31 @@
             <div data-vc="card">Shared card surface using the site tokens.</div>
             <p class="ds-example-label mt-3">Pattern: <code>&lt;div data-vc="card"&gt;</code></p>
           </div></div>
-        </div>
+        
+          <div class="Box"><div class="Box-header"><h3 class="Box-title">Table</h3></div><div class="Box-body">
+            <div class="table-wrap"><table data-vc="table"><thead><tr><th scope="col">Token</th><th scope="col">Role</th></tr></thead><tbody><tr><td><code>--v-color-ice</code></td><td>Primary text</td></tr><tr><td><code>--v-color-titanium</code></td><td>Muted text</td></tr></tbody></table></div>
+            <p class="note">Used by docs tables: benchmarks, crypto, money, https, tls, auth, email, signatures, anchors, ops, serve, design-system.</p>
+          </div></div>
+          <div class="Box"><div class="Box-header"><h3 class="Box-title">Tabs</h3></div><div class="Box-body">
+            <div class="ds-demo-row" role="tablist" aria-label="Tabs example" data-vc="tabs"><button type="button" role="tab" aria-selected="true" data-vc="tab">Selected</button><button type="button" role="tab" aria-selected="false" data-vc="tab">Second</button></div>
+            <p class="note">Used by the home language section code tabs.</p>
+          </div></div>
+          <div class="Box"><div class="Box-header"><h3 class="Box-title">Dialog</h3></div><div class="Box-body">
+            <div role="dialog" aria-label="Dialog example" data-vc="dialog" class="ds-dialog-example"><strong>Dialog surface</strong><p class="note">Token surface and border. Used by the home mobile menu and the Sheets CSV panel.</p></div>
+          </div></div>
+          <div class="Box"><div class="Box-header"><h3 class="Box-title">Tooltip</h3></div><div class="Box-body">
+            <span class="tip-wrap" data-vc="tooltip" data-tip="Token-driven tooltip"><button type="button" data-vc="button" data-variant="quiet" aria-describedby="tip-example">Format</button></span>
+            <p class="note" id="tip-example">Used by the Sheets toolbar format controls.</p>
+          </div></div>
+          <div class="Box"><div class="Box-header"><h3 class="Box-title">Progress</h3></div><div class="Box-body">
+            <progress data-vc="progress" value="72" max="100" aria-label="Example progress">72%</progress>
+            <p class="note">Used by the Start learning-path bar and Studio recording progress.</p>
+          </div></div>
+          <div class="Box"><div class="Box-header"><h3 class="Box-title">Breadcrumb</h3></div><div class="Box-body">
+            <nav data-vc="breadcrumb" aria-label="Breadcrumb example"><ol><li><a href="start.html">Docs</a></li><li><a href="design-system.html" aria-current="page">Design system</a></li></ol></nav>
+            <p class="note">Used by all 40 documentation pages.</p>
+          </div></div>
+</div>
 
         <div class="Subhead"><h3 class="Subhead-heading Subhead-heading--medium">Layout primitives</h3></div>
         <div class="Box"><div class="Box-body">
@@ -475,13 +546,58 @@
         </div></div>
       </section>
 
+      <section class="ds-section" id="keyboard-map" aria-labelledby="keyboard-map-title">
+        <div class="Subhead"><h2 class="Subhead-heading" id="keyboard-map-title">Keyboard map</h2><div class="Subhead-description">Every interactive area works without a mouse. Tab and Shift+Tab move between native controls; Enter or Space activates a button; arrow keys change selects and sliders. Screen-reader summaries are announced through polite live regions.</div></div>
+        <div class="Box"><div class="Box-body">
+          <div class="table-wrap">
+            <table data-vc="table">
+              <thead><tr><th scope="col">Area</th><th scope="col">Key</th><th scope="col">What it does</th><th scope="col">Screen reader</th></tr></thead>
+              <tbody>
+                <tr><td>All pages</td><td><code>Tab</code> / <code>Shift+Tab</code></td><td>Move forward or back through links, buttons, fields, selects, sliders and focusable output.</td><td>Each control announces its name, role and state. The skip link moves to <code>main</code>.</td></tr>
+                <tr><td>All pages</td><td><code>Enter</code> / <code>Space</code></td><td>Activate a link or button; open a select list.</td><td>Pressed and selected states are announced.</td></tr>
+                <tr><td>All pages</td><td><code>Arrow keys</code>, <code>Home</code>, <code>End</code></td><td>Choose an option in a select or change a range slider; move between tabs on the home code card.</td><td>The selected option, slider value and active tab are read.</td></tr>
+                <tr><td>Header / design system</td><td><code>Enter</code> / <code>Space</code> on theme control</td><td>Change theme with the header select or the three design-system buttons.</td><td>Pressed state of the theme buttons is read; the design-system token table updates.</td></tr>
+                <tr><td>Home Lab demos</td><td><code>Tab</code> to rail, then <code>Enter</code> / <code>Space</code>; <code>1</code>-<code>9</code>, <code>0</code></td><td>Switch demo from the rail or with number keys when focus is not in a field.</td><td>Announces “Demo started: name.” On a switch: “Demo stopped: old. Demo started: new.”</td></tr>
+                <tr><td>Home Lab demos</td><td><code>Enter</code> in a form, or <code>Tab</code> to Run; Reset button</td><td>Run or reset the selected demo. Fields show inline errors and receive focus.</td><td>Announces “Demo started: name.” then “Demo finished: name.” or “Demo stopped: name. Fix the marked field, then run again.” Training demos announce started and stopped.</td></tr>
+                <tr><td>Playground</td><td><code>Tab</code> order</td><td>Ready projects → file tabs → Entry select → file name → Add, Rename, Delete → source editor → Run → Reset → output → DOM target.</td><td>Project and file buttons are native buttons with pressed state. Output and the DOM target are focusable.</td></tr>
+                <tr><td>Playground editor</td><td><code>Tab</code>; <code>Escape</code> then <code>Tab</code>; <code>Shift+Tab</code></td><td><code>Tab</code> inserts two spaces. Press <code>Escape</code> then <code>Tab</code> to leave the editor. <code>Shift+Tab</code> also leaves.</td><td>The status line says how to leave the editor after inserting spaces.</td></tr>
+                <tr><td>Playground</td><td><code>Ctrl+Enter</code> or <code>Cmd+Enter</code>; <code>Enter</code> / <code>Space</code> on Run</td><td>Compile and run the current project from any focus position.</td><td>Polite live region: “Run finished, exit 0, output N lines…”. Errors announce the file, line and column, for example “Compile failed at main.vel line 2, column 4…”</td></tr>
+                <tr><td>Playground errors</td><td><code>Tab</code> to an error item, <code>Enter</code> / <code>Space</code></td><td>Jump to the file, line and column of that error in the editor.</td><td>Each error button names the file, line, column and message.</td></tr>
+                <tr><td>Studio rail and stage</td><td><code>Tab</code> to Play/Pause, Speed, Reset; <code>Enter</code> / <code>Space</code></td><td>Pause or play the loop, cycle speed (0.5x, 1x, 2x), reset the clock and knobs.</td><td>Announces “Playback paused.”, “Playback playing.”, “Playback speed 1x.” and scene changes.</td></tr>
+                <tr><td>Studio sliders and selects</td><td><code>Arrow keys</code>, <code>Home</code>, <code>End</code></td><td>Scrub time 0-8 s, set colour, glow, shards, camera keys, scene, format and sound.</td><td>Each has a label and accessible name; the canvas text alternative names the scene and describes what changes over time.</td></tr>
+                <tr><td>Studio recording</td><td><code>Tab</code> to Record, <code>Enter</code> / <code>Space</code></td><td>Record the 8 s loop after choosing format and sound.</td><td>Record button text and progress value are text. Polite live region announces start, every 30 frames, encoding and “Recording saved”.</td></tr>
+                <tr><td>Built with Velith</td><td><code>Tab</code> through the rail, <code>Enter</code> / <code>Space</code></td><td>Show a repository entry. Details and live links follow in the main area.</td><td>Announces “Built example shown: name.” and the detail region updates politely.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">Theme, tokens and focus rings use the same three-theme token values. Focus outlines remain visible in dark, light and high contrast.</p>
+        </div></div>
+      </section>
+
       <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith design system · primer + frontage · site release <span data-velith-version="site">v0.78.2</span> (Primer baseline v0.68.1)</span>
-        <span><a href="index.html">Demos</a> · <a href="spec/45-immersive.md">Spec 45</a> · <a href="spec/40-primer.md">Spec 40</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+        <span><a href="#keyboard-map">Keyboard map</a> · <a href="index.html">Demos</a> · <a href="spec/45-immersive.md">Spec 45</a> · <a href="spec/40-primer.md">Spec 40</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
     </main>
   </div>
 
+  <script>
+  (function () {
+    function paintTokens() {
+      var root = getComputedStyle(document.documentElement);
+      document.querySelectorAll("[data-token-row]").forEach(function (row) {
+        var name = row.getAttribute("data-token-row");
+        var out = row.querySelector("[data-token-value]");
+        if (out) out.textContent = root.getPropertyValue(name).trim() || "—";
+      });
+      var themeOut = document.querySelector("[data-current-theme]");
+      if (themeOut) themeOut.textContent = window.VelithTheme ? window.VelithTheme.LABEL[window.VelithTheme.get()] : "Dark";
+    }
+    paintTokens();
+    window.addEventListener("velith-theme-change", paintTokens);
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", paintTokens);
+  })();
+  </script>
   <script src="velith.js"></script>
   <script src="primer-theme.js"></script>
   <script>Velith.initTheme();</script>

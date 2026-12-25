@@ -3,24 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="theme.js"></script>
   <title>Playground · Velith</title>
   <meta name="description" content="Write Velith projects in your browser, press Run, and compile and execute the program in the page. The compiler runs locally.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
-  <script>
-    (function () {
-      var t = null;
-      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      var mode = t === "light" ? "light" : "dark";
-      var el = document.documentElement;
-      el.setAttribute("data-theme", mode);
-      el.setAttribute("data-color-mode", mode);
-      el.setAttribute("data-dark-theme", "dark");
-      el.setAttribute("data-light-theme", "light");
-      el.style.colorScheme = mode;
-    })();
-  </script>
-  <link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
@@ -51,14 +39,12 @@
       <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="todo.html" data-vc="button" data-variant="quiet">Todo CLI</a>
       <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="errors.html" data-vc="button" data-variant="quiet">Error handling</a>
       <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="wordfreq.html" data-vc="button" data-variant="quiet">Word frequency</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
-        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
-      </button>
+      <select id="themeSelect" class="theme-select" data-theme-select data-vc="select" aria-label="Theme"><option value="dark">Dark</option><option value="light">Light</option><option value="high-contrast">High contrast</option></select>
     </div>
   </header>
 
   <main id="main" class="tool-page container-xl" tabindex="-1">
-    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Write Velith, run it here.</li></ol></nav>
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap" data-vc="breadcrumb"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Write Velith, run it here.</li></ol></nav>
     <p class="kicker Text text-small color-fg-muted">Playground / Compile in the browser</p>
     <h1 class="display">Write Velith, <em>run it here.</em></h1>
     <p class="lead">The compiler is TypeScript bundled for this page. Edit a project, press Run, and the Wasm module is built and executed here. Nothing is sent to a server.</p>
@@ -82,7 +68,7 @@
           <button id="pg-delete" class="btn ghost pg-small" type="button" data-vc="button" data-variant="secondary">Delete</button>
         </div>
         <label class="sr-only" for="pg-source">Velith source code for the current file</label>
-        <textarea id="pg-source" class="pg-editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="pg-status" data-vc="field"></textarea>
+        <textarea id="pg-source" class="pg-editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Velith source code for the current file" aria-describedby="pg-status pg-announce" data-vc="field"></textarea>
         <div class="actions">
           <button id="pg-run" class="btn accent Button Button--primary" type="button" data-vc="button" data-variant="primary">Run</button>
           <button id="pg-reset" class="btn ghost Button Button--secondary" type="button" data-vc="button" data-variant="secondary">Reset project</button>
@@ -93,13 +79,14 @@
       <section class="tool-card Box pg-out-card" aria-labelledby="pg-out-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="pg-out-title" data-vc="badge" data-variant="neutral">Output</span>
-          <span class="meta Text text-small color-fg-muted" id="pg-status" role="status" aria-live="polite">Ready.</span>
+          <span class="meta Text text-small color-fg-muted" id="pg-status" role="status" aria-live="polite" aria-atomic="true">Ready.</span>
         </div>
-        <pre id="pg-output" class="pg-output" tabindex="0" aria-label="Program output"></pre>
+        <pre id="pg-output" class="pg-output" tabindex="0" role="log" aria-label="Program output" aria-live="polite"></pre>
+        <span id="pg-announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
         <div id="pg-error" class="pg-error flash flash-error" role="alert" hidden></div>
         <div class="pg-live-wrap">
           <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">DOM target</span>
-          <p id="playground-live" class="pg-live">No DOM program has run yet.</p>
+          <p id="playground-live" class="pg-live" tabindex="0" role="region" aria-label="DOM target output">No DOM program has run yet.</p>
         </div>
         <p class="app-hint">Ready projects come from the repository examples. <code>import name</code> reads <code>name.vel</code> in this project first, then the bundled <code>tensor</code>, <code>nn</code> and <code>json</code> standard library (also available as <code>std::json</code>); <code>import web</code> uses the DOM, browser storage, <code>web::fetch</code> callbacks and timers; output from callbacks appears as it arrives. Errors show a file, line and column; click one to jump there. The project saves in this browser.</p>
       </section>
@@ -107,7 +94,7 @@
 
     <footer class="foot d-flex flex-items-center flex-justify-between">
       <span>velith playground · prose that runs</span>
-      <span><a href="sheets.html">Velith Sheets</a> · <a href="app.html">Tasks app</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      <span><a href="sheets.html">Velith Sheets</a> · <a href="app.html">Tasks app</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a> · <a href="design-system.html#keyboard-map">Keyboard map</a></span>
     </footer>
   </main>
 
