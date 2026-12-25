@@ -479,8 +479,8 @@ body{font-size:16px;line-height:1.5}
   :root{--top:60px}
   .nav-desktop{display:none}
   .menu-btn{display:inline-flex}
-  .mobile-menu{display:flex;position:fixed;inset:0;z-index:120;flex-direction:column;padding:18px var(--pad) 28px;background:var(--void);opacity:0;visibility:hidden;transition:opacity .35s ease,visibility .35s ease;overflow-y:auto}
-  .mobile-menu.open{opacity:1;visibility:visible}
+  .mobile-menu{display:flex;position:fixed;inset:0;z-index:120;flex-direction:column;padding:18px var(--pad) 28px;background:var(--void);opacity:0;visibility:hidden;transition:opacity .35s ease,visibility 0s linear .35s;overflow-y:auto}
+  .mobile-menu.open{opacity:1;visibility:visible;transition:opacity .35s ease,visibility 0s linear 0s}
   .mm-top{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;margin-bottom:clamp(24px,7vh,64px)}
   .mm-close{appearance:none;background:transparent;border:1px solid var(--line-strong);padding:9px 12px;font:500 9px/1 var(--fm);letter-spacing:.16em;text-transform:uppercase;color:var(--ice)}
   .mm-nav{display:flex;flex-direction:column;border-top:1px solid var(--line)}

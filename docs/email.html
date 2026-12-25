@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
+  <script src="site-version.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to email and reset</a>
@@ -115,7 +116,7 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">A real account story.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Docs / Email, verification, deliverability and reset · v0.80.0</p>
+      <p class="kicker Text text-small color-fg-muted">Docs / Email, verification, deliverability and reset · <span data-velith-version>v0.80.0</span></p>
       <h1 class="display">A real <em>account</em> story.</h1>
       <p class="lead">v0.50 closes the account loop: <code>std/smtp</code> sends real mail over implicit TLS (port 465) or STARTTLS (port 587) with the shipped CA bundle, full certificate and hostname checks and a file transport for development and tests. The chat server collects a validated, lowercased email at signup, marks accounts unverified until a single-use 24-hour link is confirmed by a CSRF-protected POST (so a mail scanner cannot consume it), adds <code>/forgot</code> and <code>/reset</code> with generic answers and 60-minute single-use tokens that revoke every older session and rotate the CSRF token, and lets signed-in users request a new address that only takes effect after verification at that new address. TOTP secrets leave <code>users.json</code> in plaintext: they are now AES-256-GCM encrypted under a separate mode-600 key file, with the account name as AAD and automatic migration of plaintext secrets on load. What is still not covered is listed plainly below and in the table.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/smtp.vel">stdlib/smtp.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls_client.vel">stdlib/tls_client.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_smtp.mjs">scripts/test_smtp.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_email.mjs">scripts/test_email.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/26-email-accounts-smtp.md">spec chapter 26</a></p>
@@ -379,7 +380,7 @@ migration:   plaintext secrets are encrypted on load and users.json is rewritten
       <section class="tool-card Box" id="protected" aria-labelledby="protected-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="protected-title">What is protected now, what is still not</span>
-          <span class="meta Text text-small color-fg-muted">plain table · v0.80.0</span>
+          <span class="meta Text text-small color-fg-muted">plain table · <span data-velith-version>v0.80.0</span></span>
         </div>
         <div class="table-wrap stack-wrap" tabindex="0">
           <table class="stack-mobile">

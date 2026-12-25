@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
+  <script src="site-version.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to signed audit anchors</a>
@@ -103,7 +104,7 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Checkpoints for the audit chain.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Docs / Signed audit anchors · v0.80.0</p>
+      <p class="kicker Text text-small color-fg-muted">Docs / Signed audit anchors · <span data-velith-version>v0.80.0</span></p>
       <h1 class="display">Checkpoints for the <em>audit chain.</em></h1>
       <p class="lede">The v0.53 audit log is hash-chained, but a holder of the file could cut off trailing records or replace the whole file with an older valid prefix. v0.59 added signed Ed25519 checkpoints; v0.60 adds compact <strong>format v2</strong> anchors that store a Merkle root per chunk of records and one root over the chunks (no full <code>hashes</code> list), portable one-record inclusion proofs (<code>velith audit-proof</code> and <code>audit-verify --proof</code> without reading the local log), and a mixed v1/v2 ledger so an upgrade does not break existing anchors. The local record format and all exit codes are unchanged; anchors live beside the log in <code>audit-anchors.jsonl</code>.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/audit_anchor.ts">compiler/src/audit_anchor.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/audit_verify.ts">compiler/src/audit_verify.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_anchor.mjs">scripts/test_anchor.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/35-audit-anchors.md">spec chapter 35</a> · <a href="ops.html">Operations</a> · <a href="deploy.html">Deploy guide</a></p>
@@ -111,7 +112,7 @@
       <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="overview-title">Overview</span>
-          <span class="meta Text text-small color-fg-muted">what changed in v0.80.0</span>
+          <span class="meta Text text-small color-fg-muted">what changed in <span data-velith-version>v0.80.0</span></span>
         </div>
         <ul class="app-notes">
           <li><strong>Signed checkpoints:</strong> <code>velith audit-anchor --data &lt;dir&gt; [--key &lt;pem&gt;] [--format v1|v2] [--chunk-size N] [--out &lt;file&gt;] [--print]</code> writes one signed JSON line with sequence number, record count, head hash, chain id and timestamp. v1 stores every record hash (<code>hashes</code>) and grows linearly; v2 (the default for both the CLI and the server) stores <code>chunk_size</code>, <code>chunks</code> and <code>root</code> instead. The key comes from <code>--key</code>/<code>--anchor-key</code> or <code>VELITH_AUDIT_ANCHOR_KEY</code>; private key bytes are never printed or logged.</li>
@@ -394,7 +395,7 @@ velith audit-verify --data /var/lib/velith/chat --anchor-hash &lt;64-hex&gt; --a
       <section class="tool-card Box" id="tests" aria-labelledby="tests-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="tests-title">Tests and measured numbers</span>
-          <span class="meta Text text-small color-fg-muted">v0.80.0 sweep · 358 checks</span>
+          <span class="meta Text text-small color-fg-muted"><span data-velith-version>v0.80.0</span> sweep · 358 checks</span>
         </div>
         <ul class="app-notes">
           <li><strong><code>npm --prefix compiler run test:anchor</code> — 358 checks.</strong> Real files, real keys and real server processes, exact exit codes. All 178 checks from v0.59 and v0.60 are retained: OK vs anchor <code>0</code>; tail and prefix truncation <code>3</code>; first/middle/last edit divergence <code>4</code>; deleted log <code>3</code>; broken anchor chain and malformed anchor <code>6</code>; wrong key and bad signature <code>5</code>; <code>--anchor-hash</code> pasted mode; v2 anchor shape (<code>chunk_size 64</code>, no <code>hashes</code>, root over chunks), boundaries at record 65 and last partial chunk, malformed v2 <code>6</code>, <code>audit-proof</code> with no local log and tampered leaf/root failures, mixed v1 → v2 → v1 → v2 ledger, 100,000-record v2 anchor measured at <strong>105,392 bytes</strong> (1,563 chunks), server default v2, <code>--audit-anchor-chunk-size 16</code>, <code>--audit-anchor-format v1</code> and missing-key server. New v0.75.0 checks: witness fixed field order, 768-byte padding, root equal to the log and <code>prev</code> chaining; broken chain/malformed lines/wrong key/bad signature exit <code>6</code>/<code>6</code>/<code>5</code>/<code>5</code>; root diverges on first/middle/last edit with the "witness alone cannot name the changed record" message and v2 <code>audit-proof</code> pointer; prefix truncation, shorter valid prefix and deleted log exit <code>3</code>; witness proofs for first/middle/last and a one-leaf odd tree, tampered proof/wrong record/wrong witness seq exit <code>4</code>, malformed proof <code>6</code>, wrong key <code>5</code>; proof verifies with no local log; mixed v1/v2 anchors with witnesses; witness line size measured at <strong>1,000 / 100,000 / 1,000,000 records -> 768/768/768 bytes</strong> (under 1 KB, identical); server writes one witness per anchor with key fallback, <code>/healthz</code> <code>audit_last_witness_time</code>/<code>audit_last_witness_bytes</code> moving, and v1/v2 servers both verify.</li>

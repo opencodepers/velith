@@ -29,6 +29,16 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Take the Phase 6 site slice of "Accessibility and visual checks": skip links, landmarks, heading order, alt text, accessible control names, focus rings, reduced-motion behaviour, 320/390 overflow and phone tap targets across home and inner pages (product-wide accessibility remains open under Phase 6).
 - [ ] Verify hardware-GPU fps at pixel ratio 1 and speed on a real phone (not available in this environment).
 
+## Version source and Phase 6 accessibility slice (2026-12-25, docs site on v0.80.0)
+
+- [x] One version source `docs/site-version.js` (VERSION 0.80.0, SITE_RELEASE 0.78.2); home wordmark `/ v0.79` fixed to `/ v0.80.0`; 55 version labels marked `data-velith-version` and rewritten at load; built and studio-gallery read the source; `check_site` fails if two printed labels on a page disagree or differ from the source/package/built data.
+- [x] Keyboard focus order and 2 px Ice focus rings verified on home nav, hero buttons, playground controls and all 21 Lab controls; 390 px menu is a modal dialog with inert background, focus moves to Close, Tab/Shift+Tab stay inside and Escape returns focus to Menu.
+- [x] Landmarks and heading order: home and inner pages one `main#main`, header, footer, nav, skip target, one `h1`, no heading jumps; `start.html` panel titles 2–6 are `h2`; `sheets.html` top links are a `nav`; live DOM audit at 1440 px.
+- [x] Images and canvas: every img alt; every canvas marked; home `#hero-canvas` explicit `aria-hidden="true"`; 390 px poster path leaves h1, buttons, nav and main outside `aria-hidden`; no sideways scroll.
+- [x] Accent contrast computed (Hot Pink `#FF5C9A` on Void 6.88:1, Graphite 6.07:1, Dark Steel 4.77:1; dark/light focus ring 17.93/17.15:1) and guarded; reduced motion hides the hero canvas, stops Lenis, disables animations and jumps scroll on home and inner pages.
+- [x] Spec 45 + mirror section 45.11 table with area, checks and results; CHANGELOG, PROGRESS, DECISIONS D-0172 and `check_site` guards; `check_site` 8,312 checks green and `check_demos` 1,469 assertions green.
+- [ ] Hardware-GPU DPR 1, real-phone and screen-reader software checks (not available in this environment); remaining Phase 6 items: shared primitives and design tokens, 50 components and 3 design systems.
+
 ## Hero glass, caustics and in-scene haze (2026-12-25, docs site on v0.79.0)
 
 - [x] Close ref-01: add a faceted `MeshPhysicalMaterial` glass body and five instanced glass shards with a custom 0.22-scale screen-space refraction target refreshed every 10 frames and two studio highlights (built-in Three transmission measured 16 fps at 0.4219 and was rejected), plus an additive caustic `ShaderMaterial` light pattern on the plinth top.
@@ -36,7 +46,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Hold the measured frame rate: raise the adaptive DPR floor from 0.42 to 0.5625 and require two consecutive slow 12-frame windows before any drop; final live eight-sample 1.7 s run at 1440 px read 60 fps on all eight samples at 0.5625 (60, 60, 60, 60, 60, 60, 60, 60), 1024 px read 60 on all three samples at 0.5625, no console errors.
 - [x] Keep gutters, phone fit and Primer: 390 px home shows `assets/hero-sculpture-390.webp` with canvas opacity 0 and no sideways scroll; `start.html` gutter reads 20 px at 390 px and 63.36 px at 1440 px with no overflow; no Primer component or CSS changed.
 - [x] Update spec 45 + mirror with the glass/caustics/haze hero description, measured runs and section 45.10 reference audit table (ref-01 and ref-05 now full matches; ref-02, ref-03 and ref-04 full matches), plus CHANGELOG, PROGRESS, DECISIONS D-0171 and `check_site` guards for the glass, caustic, haze, DPR floor and fresh fps strings.
-- [ ] Take the next Phase 6 item (product-wide accessibility and visual checks beyond the site slice) — not started; this pass used the turn capacity.
+- [x] Take the next Phase 6 item: version source and accessibility/visual checks slice (2026-12-25; spec 45.11); product-wide accessibility beyond the site slice and the other Phase 6 items stay open.
 
 ## Release v0.78.2 Accent, staged showcases, shared grid and faster hero (2026-12-24, docs site)
 

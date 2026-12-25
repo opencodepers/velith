@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
+  <script src="site-version.js"></script>
 </head>
 <body data-progress>
   <a class="skip" href="#main">Skip to the demo</a>
@@ -70,7 +71,7 @@
       
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Spiral motion.</li></ol></nav>
 <header class="art-head">
-      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.80.0</p>      <h1 class="display">A spiral of light, <em>on a spline path.</em></h1>
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / <span data-velith-version>v0.80.0</span></p>      <h1 class="display">A spiral of light, <em>on a spline path.</em></h1>
       <p class="lead">This page runs <code>motion.wasm</code>. Velith builds a 10,000-shard spiral field and drives it with two clips loaded at runtime and parsed by <code>std::clip</code>: <code>motion_a</code> (nova) and <code>motion_b</code> (ember). The blend slider crossfades them while a Bezier camera and a Catmull-Rom beacon move through the scene. The HUD reports the real backing store, for example 615x380 px @ 1x at 1440 px and 326x300 px @ 1x at 390 px.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/motion.vel">motion.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/clip.vel">stdlib/clip.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/clips/motion_a.velanim">motion_a.velanim</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/clips/motion_b.velanim">motion_b.velanim</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
       </header>
@@ -78,7 +79,7 @@
       <section class="tool-card Box art-workbench" aria-labelledby="mo-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="mo-title">10,000-shard field on a spline camera path (full-res point sprites)</span>
-            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.80.0</span>
+            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · <span data-velith-version>v0.80.0</span></span>
           </div>
           <div class="gl-stage anim-stage">
             <canvas id="motion-canvas" aria-label="Cinematic spiral field of glowing crystal shards moving on spline paths, drawn by Velith through WebGL"></canvas>
