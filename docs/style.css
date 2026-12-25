@@ -1310,3 +1310,14 @@ body .sh-toolbar .sh-btn { flex:0 0 auto }
 .theme-switch [data-theme-set][aria-pressed="true"]{background:var(--bgColor-emphasis);color:var(--fgColor-onEmphasis)}
 .theme-switch [data-theme-set]:hover{text-decoration:underline}
 @media (max-width:600px){.theme-switch [data-theme-set]{padding:7px var(--v-space-2);font-size:11px}}
+
+/* Playground keyboard and 200% zoom reflow: the editor stays inside the page. */
+.pg-editor-card,.pg-out-card{min-width:0}
+.pg-examples,.pg-files,.pg-filebar{flex-wrap:wrap;min-width:0;max-width:100%}
+.pg-editor{width:100%;max-width:100%;min-width:0}
+.pg-output,.pg-error{max-width:100%;min-width:0}
+@media (max-width:900px){
+  .pg-grid{grid-template-columns:minmax(0,1fr)}
+  .pg-editor{min-height:260px}
+  .pg-filebar .pg-select,.pg-filebar .pg-input{max-width:100%}
+}

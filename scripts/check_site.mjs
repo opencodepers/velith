@@ -1084,6 +1084,146 @@ for (const name of files) {
 }
 ok(a11yPages >= 40 && a11yImages >= 8 && a11yCanvases >= 8 && a11yControls >= 300, "scripts/check_site.mjs", `accessibility guard scanned only ${a11yPages} pages, ${a11yImages} images, ${a11yCanvases} canvases, ${a11yControls} controls`);
 
+
+// v0.82.0 keyboard and screen-reader slice: every control has an accessible name,
+// required live regions exist, and no interactive control is mouse-only.
+const tagWithId = (html, id) => {
+  const m = new RegExp(`<[^>]*\\bid="${id}"[^>]*>`).exec(html);
+  return m ? m[0] : "";
+};
+const stripTags = (html) => html.replace(/<[^>]+>/g, " ").replace(/&[a-z]+;/gi, " ").replace(/\s+/g, " ").trim();
+const labelTextFor = (body, id) => {
+  for (const m of body.matchAll(/<label\b[^>]*>[\s\S]*?<\/label>/gi)) {
+    const open = /^<label\b[^>]*>/i.exec(m[0])[0];
+    const forId = /\bfor="([^"]+)"/i.exec(open);
+    if (forId && forId[1] === id && stripTags(m[0])) return stripTags(m[0]);
+    if (!forId && new RegExp(`\\bid="${id}"`).test(m[0]) && stripTags(m[0])) return stripTags(m[0]);
+  }
+  return "";
+};
+let a11yNamedFields = 0, a11yFocusables = 0;
+for (const name of files) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  const body = htmlBodyOnly(html);
+  if (!/<main\b/i.test(body)) continue;
+  for (const fm of body.matchAll(/<(input|select|textarea)\b[^>]*>/gi)) {
+    const tag = fm[0];
+    if (/^<input\b/i.test(tag) && /\btype="hidden"/i.test(tag)) continue;
+    a11yNamedFields++;
+    const idm = /\bid="([^"]+)"/.exec(tag);
+    const id = idm ? idm[1] : "";
+    const named = /\b(aria-label|aria-labelledby|title)\s*=/i.test(tag)
+      || (/^<input\b/i.test(tag) && /\btype="(submit|button|reset)"/i.test(tag) && /\bvalue="[^"]+"/i.test(tag))
+      || (id && labelTextFor(body, id));
+    ok(named, name, "form control without an accessible name: " + tag.replace(/\s+/g, " ").slice(0, 90));
+  }
+  for (const tm of body.matchAll(/<([a-z][a-z0-9-]*)\b([^>]*)>/gi)) {
+    const tagName = tm[1].toLowerCase();
+    const attrs = tm[2];
+    if (["a", "button", "input", "select", "textarea", "option", "optgroup", "label"].includes(tagName)) continue;
+    const role = (/\brole="([^"]+)"/i.exec(attrs) || [])[1] || "";
+    if (!(/\btabindex="0"/i.test(attrs) || /^(button|tab|checkbox|switch|slider|link)$/i.test(role))) continue;
+    a11yFocusables++;
+    let named = /\b(aria-label|aria-labelledby|title)\s*=/i.test(attrs);
+    if (!named) {
+      const start = tm.index;
+      const close = body.indexOf("</" + tagName + ">", start);
+      if (close > start) {
+        const inner = stripTags(body.slice(start + tm[0].length, close));
+        if (inner.length > 0) named = true;
+      }
+    }
+    ok(named, name, "focusable element without an accessible name: " + tm[0].replace(/\s+/g, " ").slice(0, 90));
+    if (/^(button|link)$/i.test(role)) ok(tagName === "button" || tagName === "a" || /\btabindex="0"/i.test(attrs), name, "role button/link is not keyboard focusable: " + tm[0].slice(0, 80));
+  }
+}
+ok(a11yNamedFields >= 100 && a11yFocusables >= 25, "scripts/check_site.mjs", `accessible-name guard scanned only ${a11yNamedFields} fields and ${a11yFocusables} focusables`);
+
+const liveNeed = {
+  "index.html": [
+    ["lab-live", ["role=\"status\"", "aria-live=\"polite\"", "aria-atomic=\"true\""]],
+    ["pgState", ["role=\"status\"", "aria-live=\"polite\""]],
+    ["pgOut", ["role=\"log\"", "aria-label="]],
+  ],
+  "playground.html": [
+    ["pg-status", ["role=\"status\"", "aria-live=\"polite\"", "aria-atomic=\"true\""]],
+    ["pg-announce", ["role=\"status\"", "aria-live=\"polite\"", "aria-atomic=\"true\""]],
+    ["pg-error", ["role=\"alert\""]],
+    ["pg-output", ["tabindex=\"0\"", "aria-label="]],
+    ["playground-live", ["tabindex=\"0\"", "role=\"region\"", "aria-label="]],
+  ],
+  "studio.html": [
+    ["st-a11y-live", ["role=\"status\"", "aria-live=\"polite\"", "aria-atomic=\"true\""]],
+    ["st-status", ["aria-live=\"polite\""]],
+    ["st-rec-status", ["aria-live=\"off\""]],
+    ["st-rec-progress", ["aria-label=", "aria-valuetext="]],
+    ["st-canvas-desc", []],
+  ],
+  "built.html": [
+    ["built-live", ["role=\"status\"", "aria-live=\"polite\"", "aria-atomic=\"true\""]],
+  ],
+};
+for (const [name, list] of Object.entries(liveNeed)) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  for (const [id, attrs] of list) {
+    const tag = tagWithId(html, id);
+    ok(tag.length > 0, name, `required live or focusable region #${id} is missing`);
+    for (const a of attrs) ok(tag.includes(a), name, `#${id} is missing ${a}`);
+  }
+}
+const playHtml = fs.readFileSync(path.join(docs, "playground.html"), "utf8");
+const studioHtmlNow = fs.readFileSync(path.join(docs, "studio.html"), "utf8");
+const builtHtmlNow = fs.readFileSync(path.join(docs, "built.html"), "utf8");
+const playJs = fs.readFileSync(path.join(docs, "playground.js"), "utf8");
+const velithJsNow = fs.readFileSync(path.join(docs, "velith.js"), "utf8");
+const homePgNow = fs.readFileSync(path.join(docs, "home-pg.js"), "utf8");
+ok(/id="studio-canvas"[^>]*role="img"/.test(studioHtmlNow) && /id="studio-canvas"[^>]*aria-describedby="st-canvas-desc"/.test(studioHtmlNow), "docs/studio.html", "studio canvas needs role img and a described-by text alternative");
+const canvasAlt = (/<canvas[^>]*id="studio-canvas"[^>]*aria-label="([^"]+)"/.exec(studioHtmlNow) || [])[1] || "";
+ok(/scene:/i.test(canvasAlt) && /changes over time/i.test(canvasAlt), "docs/studio.html", "studio canvas label must name the scene and say what changes over time");
+ok(studioHtmlNow.includes("describeCanvas") && studioHtmlNow.includes("Recording started") && studioHtmlNow.includes("Recording saved") && studioHtmlNow.includes("Playback paused") && studioHtmlNow.includes("Scene changed to") && studioHtmlNow.includes("aria-valuetext"), "docs/studio.html", "studio screen-reader state/progress announcements are incomplete");
+ok(/id="st-record"[^>]*aria-describedby="st-rec-status"/.test(studioHtmlNow), "docs/studio.html", "studio record button does not describe its status text");
+ok(playJs.includes("Run finished, exit 0, output") && playJs.includes("Compile failed at") && playJs.includes("line ") && playJs.includes("column ") && playJs.includes("pg-announce") && playJs.includes("Runtime error at line"), "docs/playground.js", "playground run/error polite announcements are incomplete");
+ok(playJs.includes("Escape") && playJs.includes("tabEscape") && playJs.includes("e.ctrlKey") && playJs.includes("e.metaKey"), "docs/playground.js", "playground editor keyboard escape or keyboard run is missing");
+ok(homePgNow.includes("Escape") && homePgNow.includes("tabEscape") && homePgNow.includes("ev.ctrlKey") && homePgNow.includes("ev.metaKey"), "docs/home-pg.js", "home playground editor keyboard escape or keyboard run is missing");
+ok(velithJsNow.includes("announceLab") && velithJsNow.includes("Demo started:") && velithJsNow.includes("Demo stopped:") && velithJsNow.includes("Demo finished:") && velithJsNow.includes("Training demo started:") && velithJsNow.includes("Training demo stopped:"), "docs/velith.js", "Lab demo start/stop announcements are incomplete");
+ok(builtHtmlNow.includes("built-live") && builtHtmlNow.includes("announceBuilt") && builtHtmlNow.includes("Built example shown:"), "docs/built.html", "built-with page entry announcement is missing");
+
+// No interactive control may be reachable only by mouse.
+for (const name of files) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  const body = htmlBodyOnly(html);
+  if (!/<main\b/i.test(body)) continue;
+  ok(!/\son(?:click|dblclick|mousedown|mouseup|mouseover|mouseenter|pointerdown|contextmenu)\s*=/i.test(body), name, "page uses an inline mouse-only handler");
+  for (const tm of body.matchAll(/<([a-z][a-z0-9-]*)\b([^>]*)>/gi)) {
+    const tagName = tm[1].toLowerCase();
+    const attrs = tm[2];
+    if (!["a", "button"].includes(tagName)) continue;
+    if (!/\btabindex="-1"/i.test(attrs)) continue;
+    if (/\brole="tab"/i.test(attrs) || /\baria-hidden="true"/i.test(attrs)) continue;
+    ok(false, name, "control is removed from the keyboard tab order: " + tm[0].replace(/\s+/g, " ").slice(0, 90));
+  }
+}
+
+// Keyboard map section and footer links.
+const dsA11yHtml = fs.readFileSync(path.join(docs, "design-system.html"), "utf8");
+const km = (/<section[^>]*id="keyboard-map"[\s\S]*?<\/section>/.exec(dsA11yHtml) || [""])[0];
+ok(km.length > 0, "docs/design-system.html", "keyboard map section is missing");
+for (const area of ["Home Lab demos", "Playground", "Studio rail and stage", "Studio recording", "Built with Velith", "Ctrl+Enter", "Escape", "then <code>Tab</code>", "Screen reader"]) {
+  ok(km.includes(area), "docs/design-system.html", `keyboard map is missing ${area}`);
+}
+ok(dsA11yHtml.includes('href="#keyboard-map"'), "docs/design-system.html", "design-system footer does not link to the keyboard map");
+let footerMapPages = 0, footerMapMissing = [];
+for (const name of files) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  const hasFoot = /<footer class="(?:foot|lr-foot|st-foot|site-foot)[^"]*"/.test(html);
+  if (!hasFoot) continue;
+  if (html.includes("keyboard-map")) footerMapPages++;
+  else footerMapMissing.push(name);
+}
+ok(footerMapMissing.length === 0, "scripts/check_site.mjs", "docs footers missing keyboard map link: " + footerMapMissing.join(", "));
+ok(footerMapPages >= 40, "scripts/check_site.mjs", `keyboard map footer link only found on ${footerMapPages} pages`);
+ok(/\.pg-editor-card,\.pg-out-card\{min-width:0\}/.test(activeCss) && /@media \(max-width:900px\)\{[\s\S]{0,300}\.pg-grid\{grid-template-columns:minmax\(0,1fr\)\}/.test(activeCss), "docs/style.css", "playground 200% zoom reflow rules are missing");
+
 ok(/id="built-nav"/.test(builtHtml) && /id="built-detail"/.test(builtHtml), "docs/built.html", "built page is missing rail or detail mount");
 ok(/class="shell[^"]*"/.test(builtHtml) && /class="rail"/.test(builtHtml), "docs/built.html", "built page is not on the one-screen rail layout");
 

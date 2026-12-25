@@ -2494,6 +2494,13 @@
     var states = {};
     var toastEl = document.getElementById("toast");
     var toastTimer = null;
+    var labLive = document.getElementById("lab-live");
+    var activeLab = "";
+    function announceLab(text) {
+      if (!labLive) return;
+      labLive.textContent = "";
+      setTimeout(function () { labLive.textContent = text; }, 20);
+    }
 
     function toast(msg) {
       if (!toastEl) return;
@@ -2540,6 +2547,7 @@
       if (st.trainTimer) {
         clearInterval(st.trainTimer);
         st.trainTimer = null;
+        announceLab("Training demo stopped: " + st.name + ".");
       }
       st.playing = false;
     }
@@ -2592,6 +2600,7 @@
       st.cpIndex = 0;
       st.playing = true;
       renderCheckpoint(st, checkpoints[0]);
+      announceLab("Training demo started: " + st.name + ".");
       st.trainTimer = setInterval(function () {
         if (!st.playing) return;
         st.cpIndex += 1;
@@ -2610,6 +2619,7 @@
     function runForm(st, silent) {
       clearErrors(st);
       if (!st.program) return;
+      if (!silent) announceLab("Demo started: " + st.name + ".");
       var args = [];
       var bad = null;
       for (var i = 0; i < st.controls.length; i++) {
@@ -2662,6 +2672,7 @@
           st.result.textContent = "Fix the marked field, then run again.";
           st.result.classList.add("is-error");
           if (st.time) st.time.textContent = "";
+          announceLab("Demo stopped: " + st.name + ". Fix the marked field, then run again.");
           bad.focus();
         }
         return;
@@ -2687,10 +2698,12 @@
         st.result.textContent = text;
         st.result.classList.remove("is-error");
         if (st.time) st.time.textContent = "call " + (ended - started).toFixed(2) + " ms";
+        if (!silent) announceLab("Demo finished: " + st.name + ".");
       } catch (err) {
         st.result.textContent = plainError(err);
         st.result.classList.add("is-error");
         if (st.time) st.time.textContent = "";
+        announceLab("Demo stopped: " + st.name + ". " + plainError(err));
       }
     }
 
@@ -2811,6 +2824,8 @@
 
     async function activate(name, updateHash) {
       if (names.indexOf(name) < 0) name = names[0];
+      var previousLab = activeLab;
+      activeLab = name;
       Object.keys(states).forEach(function (n) {
         if (n !== name && states[n]) stopTraining(states[n]);
       });
@@ -2830,6 +2845,8 @@
         st.auto = true;
         runForm(st, true);
       }
+      if (previousLab && previousLab !== name) announceLab("Demo stopped: " + previousLab + ". Demo started: " + name + ".");
+      else announceLab("Demo started: " + name + ".");
     }
 
     // Theme is owned by theme.js; bind the legacy header control through it.
