@@ -1247,6 +1247,7 @@ main.tool-page{max-width:var(--vel-max);padding:48px var(--vel-gutter) 80px;line
 /* 2026-12-25 site patch: custom inner pages join the shared grid (same side gutter and 1480 px maximum). */
 body .st-shell, body .lr-shell { max-width:var(--vel-max) }
 body .st-main, body .lr-main {
+  max-width:none;
   padding:24px var(--vel-gutter) 16px;
   line-height:1.55;
 }

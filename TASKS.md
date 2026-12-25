@@ -13,7 +13,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
 ## Site verification and accessibility pass (2026-12-25, docs site on v0.79.0)
 
-- [x] Confirm the live site after v0.78.2 merged into v0.79.0: home hero at 1440 px (51–60 fps at pixel ratio 0.5625, samples 60, 60, 60, 51, 55, 60, 55, 55) and 1024 px (60 fps on all eight samples), 390 px tall poster `hero-sculpture-390.webp` with no sideways scroll, five showcase stages, and every listed inner page reachable with no console errors.
+- [x] Confirm the live site after v0.78.2 merged into v0.79.0: home hero at 1440 px (51–60 fps at pixel ratio 0.5625 over repeated eight-sample runs: first run 60, 60, 60, 51, 55, 60, 55, 55; post-patch run 60, 60, 60, 60, 60, 60, 60, 55) and 1024 px (55–60 fps at pixel ratio 0.75–0.5625: one run 60 on all eight, short post-patch run 55 on three at 0.75), 390 px tall poster `hero-sculpture-390.webp` with no sideways scroll, five showcase stages, and every listed inner page reachable with no console errors.
 - [x] Audit every inner page on the shared grid at 1440 and 390 px; add a `docs/style.css` layer so `start`, `learn`, `built`, `sheets` and `design-system` share the 20–64 px side gutter and 1480 px maximum; fix the 16 px `design-system.html` overflow at 390 px from the long Hot Pink label.
 - [x] Make the studio share hint read the live measured canvas size (`#st-hint-size`, 610x380 px @ 1x at 1440 px, 288–298x300 px at 390 px depending on scrollbar width) and remove stale example sizes from the recorder and GIF hints.
 - [x] Correct spec 45 + mirror, CHANGELOG and PROGRESS to the fresh 2026-12-25 fps measurement and the v0.79.0 release constant; add `check_site` guards for the custom-page grid, the live studio hint and the fresh fps numbers.

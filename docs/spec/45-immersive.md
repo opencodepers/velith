@@ -202,10 +202,13 @@ loop reports paused and resumes at the top.
 
 Measured in the same streamed preview browser on the live site on 2026-12-25
 (compiler and site release v0.79.0, which carries the v0.78.2 hero): v0.78.1
-ran 19–21 fps at pixel ratio 0.55. At 1440 px the fresh eight 1.7 s samples are
-60, 60, 60, 51, 55, 60, 55 and 55 fps at pixel ratio 0.5625 (51–60 fps; two
-samples reach 60). At 1024 px all eight samples read 60 fps at pixel ratio
-0.5625 after the adaptive budget settles from 1 through 0.75. The loop does
-not drop to the 0.42 floor. A hardware-GPU measure at pixel ratio 1 was not
-available in this environment. The earlier v0.78.2 note said 48–60 fps; that
-was a single run, so the spec now carries the 2026-12-25 numbers instead.
+ran 19–21 fps at pixel ratio 0.55. At 1440 px repeated eight-sample 1.7 s runs
+read 51–60 fps at pixel ratio 0.5625: the first live run read 60, 60, 60, 51,
+55, 60, 55 and 55 fps, and the post-patch run read 60, 60, 60, 60, 60, 60, 60
+and 55 fps (seven of eight at 60). At 1024 px runs read 55–60 fps at pixel
+ratio 0.75–0.5625: one eight-sample run reached 60 fps on all eight samples at
+0.5625 after settling, and a short post-patch run read 55 fps on each of three
+samples at 0.75. The loop does not drop to the 0.42 floor. A hardware-GPU
+measure at pixel ratio 1 was not available in this environment. The earlier
+v0.78.2 note said 48–60 fps; that was a single run, so the spec now carries
+the 2026-12-25 repeated runs instead.
