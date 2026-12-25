@@ -48,7 +48,7 @@
       <section class="tool-card Box" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">01 / Tuples and destructuring</span><span class="meta Text text-small color-fg-muted">v0.19</span></div>
         <p>Tuples hold two or more values. Read slots with <code>.0</code>, <code>.1</code> and destructure in <code>let</code>, <code>var</code> and <code>for</code>, including nested patterns and <code>_</code>. Wrong arity or a non-tuple pattern is E0329; a wrong slot type is E0301.</p>
-        <pre class="code-block"><code>fn swap(p: (Int, String)) -&gt; (String, Int) {
+        <pre class="code-block"><code id="v19-1-source">fn swap(p: (Int, String)) -&gt; (String, Int) {
     return (p.1, p.0)
 }
 
@@ -64,7 +64,11 @@ fn main() {
     }
     print(total)
 }</code></pre>
-        <pre class="code-block" aria-label="Tuple output"><code>12
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="v19-1-run" type="button" data-run data-source="v19-1-source" data-output="v19-1-output" data-status="v19-1-status" data-entry="main.vel" data-vc="button" data-variant="primary">Run tuples example</button>
+        </div>
+        <p id="v19-1-status" class="label app-meta" role="status" aria-live="polite">Loading the browser compiler...</p>
+        <pre class="code-block" aria-label="Tuple real output"><code id="v19-1-output" aria-live="polite">12
 (seven, 7)
 5</code></pre>
         <p><a href="playground.html?preset=collections&amp;run=1">Run tuples and destructuring in the playground</a></p>
@@ -73,7 +77,7 @@ fn main() {
       <section class="tool-card Box" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">02 / Equality and hash on collections</span><span class="meta Text text-small color-fg-muted">v0.19</span></div>
         <p><code>==</code> and <code>!=</code> work deeply on lists, maps, sets and tuples. Maps and sets compare order-independently; <code>hash</code> is deterministic and matches equality.</p>
-        <pre class="code-block"><code>fn main() {
+        <pre class="code-block"><code id="v19-2-source">fn main() {
     let a: Map&lt;String, Int&gt; = Map::new()
     let b: Map&lt;String, Int&gt; = Map::new()
     a.insert("x", 1)
@@ -91,7 +95,11 @@ fn main() {
     print(hash(s1) == hash(s2))
     print([(1, "a")] == [(1, "a")])
 }</code></pre>
-        <pre class="code-block" aria-label="Equality output"><code>true
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="v19-2-run" type="button" data-run data-source="v19-2-source" data-output="v19-2-output" data-status="v19-2-status" data-entry="main.vel" data-vc="button" data-variant="primary">Run equality example</button>
+        </div>
+        <p id="v19-2-status" class="label app-meta" role="status" aria-live="polite">Loading the browser compiler...</p>
+        <pre class="code-block" aria-label="Equality real output"><code id="v19-2-output" aria-live="polite">true
 true
 true
 true</code></pre>
@@ -101,7 +109,7 @@ true</code></pre>
       <section class="tool-card Box" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">03 / User-defined key types</span><span class="meta Text text-small color-fg-muted">v0.19</span></div>
         <p>Any struct can be a <code>Map</code> key or <code>Set</code> element when it declares <code>hash() -&gt; Int</code> and <code>eq(other) -&gt; Bool</code> methods. If a method is missing, E0328 names it.</p>
-        <pre class="code-block"><code>struct Key { a: Int, b: String }
+        <pre class="code-block"><code id="v19-3-source">struct Key { a: Int, b: String }
 
 fn (k: Key) hash() -&gt; Int {
     return k.a * 31 + len(k.b)
@@ -120,7 +128,11 @@ fn main() {
     s.add(Key { a: 1, b: "x" })
     print(s.length())
 }</code></pre>
-        <pre class="code-block" aria-label="Key output"><code>one
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="v19-3-run" type="button" data-run data-source="v19-3-source" data-output="v19-3-output" data-status="v19-3-status" data-entry="main.vel" data-vc="button" data-variant="primary">Run struct keys example</button>
+        </div>
+        <p id="v19-3-status" class="label app-meta" role="status" aria-live="polite">Loading the browser compiler...</p>
+        <pre class="code-block" aria-label="Key real output"><code id="v19-3-output" aria-live="polite">one
 1</code></pre>
         <p><a href="playground.html?preset=collections&amp;run=1">Run struct keys in the playground</a></p>
       </section>
@@ -128,7 +140,7 @@ fn main() {
       <section class="tool-card Box" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">04 / First-class functions</span><span class="meta Text text-small color-fg-muted">v0.19</span></div>
         <p>Anonymous <code>fn (x: Int) -&gt; Int { ... }</code> expressions capture outer locals by value. Values work in struct fields, lists and maps; methods and built-ins such as <code>hash</code> are values too, and any expression that yields a function can be called.</p>
-        <pre class="code-block"><code>struct Box { f: fn(Int) -&gt; Int }
+        <pre class="code-block"><code id="v19-4-source">struct Box { f: fn(Int) -&gt; Int }
 
 fn main() {
     let base = 10
@@ -141,7 +153,11 @@ fn main() {
     let fns = [plus, fn (x: Int) -&gt; Int { x * 2 }]
     print(fns[1](6))
 }</code></pre>
-        <pre class="code-block" aria-label="Function output"><code>15
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="v19-4-run" type="button" data-run data-source="v19-4-source" data-output="v19-4-output" data-status="v19-4-status" data-entry="main.vel" data-vc="button" data-variant="primary">Run closures example</button>
+        </div>
+        <p id="v19-4-status" class="label app-meta" role="status" aria-live="polite">Loading the browser compiler...</p>
+        <pre class="code-block" aria-label="Function real output"><code id="v19-4-output" aria-live="polite">15
 6
 12</code></pre>
         <p><a href="playground.html?preset=collections&amp;run=1">Run anonymous functions in the playground</a></p>
@@ -150,7 +166,7 @@ fn main() {
       <section class="tool-card Box" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">05 / Wasm cycle collection</span><span class="meta Text text-small color-fg-muted">v0.19</span></div>
         <p>Reference cycles are now collected on Wasm as well as C. A struct that holds a list that holds the struct is freed at loop safe points after an allocation budget, so a long-running page stays flat. A 12,000-cycle test ends at one Wasm memory page.</p>
-        <pre class="code-block"><code>struct Node { name: String, kids: List&lt;Node&gt; }
+        <pre class="code-block"><code id="v19-5-source">struct Node { name: String, kids: List&lt;Node&gt; }
 
 fn main() {
     var i = 0
@@ -161,15 +177,22 @@ fn main() {
     }
     print("still flat")
 }</code></pre>
-        <pre class="code-block" aria-label="Cycle output"><code>still flat</code></pre>
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="v19-5-run" type="button" data-run data-source="v19-5-source" data-output="v19-5-output" data-status="v19-5-status" data-entry="main.vel" data-vc="button" data-variant="primary">Run cycle example</button>
+        </div>
+        <p id="v19-5-status" class="label app-meta" role="status" aria-live="polite">Loading the browser compiler...</p>
+        <pre class="code-block" aria-label="Cycle real output"><code id="v19-5-output" aria-live="polite">still flat</code></pre>
         <p><a href="playground.html?preset=collections&amp;run=1">Open the playground preset that uses the new features</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/18-native-memory.md">Read the memory spec</a></p>
       </section>
     </div>
 
-    <p class="app-hint">Outputs above are from the native and Wasm test runs in <code>compiler/tests/v019.test.ts</code>. The playground runs the Wasm back end locally in your browser. For recursive enums and the completeness checks added in v0.82, read <a href="language-enums.html">Enums and match</a>. Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md">spec 02</a>, <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md">03</a>, <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/12-methods-and-functions.md">12</a>, <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/17-collections.md">17</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/18-native-memory.md">18</a>.</p>
+    <p class="app-hint">Outputs above are from the native and Wasm test runs in <code>compiler/tests/v019.test.ts</code>. The playground runs the Wasm back end locally in your browser. For recursive enums and the completeness checks added in v0.82, read <a href="language-enums.html">Enums and match</a>. Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md">spec 02</a>, <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md">03</a>, <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/12-methods-and-functions.md">12</a>, <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/17-collections.md">17</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/18-native-memory.md">18</a>. Press <strong>Run</strong> on any example to compile the shown program with the browser compiler and print the real Wasm output.</p>
 
     <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="index.html">Demos</a> · <a href="language-enums.html">Enums and match</a> · <a href="playground.html">Playground</a> · <a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a> · <a href="design-system.html#keyboard-map">Keyboard map</a></span></footer>
   </main>
-<script src="primer-theme.js"></script>
+  <script src="playground-compiler.js"></script>
+  <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
+  <script src="runnable.js"></script>
 </body>
 </html>

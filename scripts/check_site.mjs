@@ -11,6 +11,8 @@ import { buildProofData, proofDataJs } from "./build_proof_data.mjs";
 import { buildStudioGalleryData, studioGalleryDataJs, checkStudioGallery } from "./studio_gallery_data.mjs";
 import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 import { runShareChecks } from "./check_share_links.mjs";
+import vm from "node:vm";
+import "../demos/velith.js";
 
 const docs = "docs";
 const files = fs.readdirSync(docs).filter((f) => f.endsWith(".html")).sort();
@@ -673,6 +675,72 @@ ok(enumPage.includes("playground.html?preset=treefold&amp;run=1") && /treefold/.
 ok(/href="language-enums\.html"/.test(fs.readFileSync(path.join(docs, "index.html"), "utf8")), "docs/index.html", "language footer or page list does not link language-enums.html");
 ok(/href="language-enums\.html"/.test(fs.readFileSync(path.join(docs, "learn.html"), "utf8")), "docs/learn.html", "learn page does not link language-enums.html");
 ok(fs.readFileSync(path.join(docs, "playground-compiler.js"), "utf8").includes("Recursive enum Tree"), "docs/playground-compiler.js", "browser compiler bundle is missing the treefold preset (rebuild scripts/build_playground.mjs)");
+
+// Runnable core language guides: every Run button compiles the shown source
+// with the real browser bundle and its printed output must match the shown
+// output. This catches drift in functions, structs, collections, closures,
+// Option/Result and error examples without a browser.
+function decodeHtmlText(text) {
+  return text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+}
+const runnableCtx = { console, TextEncoder, TextDecoder, WebAssembly, Uint8Array, DataView, Map, Set, BigInt, Math, Number, String, Array, Object, Error, TypeError, RangeError, JSON };
+runnableCtx.globalThis = runnableCtx;
+runnableCtx.window = runnableCtx;
+runnableCtx.document = { readyState: "complete", querySelectorAll: () => [], addEventListener: () => {}, getElementById: () => null };
+vm.createContext(runnableCtx);
+vm.runInContext(fs.readFileSync(path.join(docs, "playground-compiler.js"), "utf8"), runnableCtx, { filename: "playground-compiler.js" });
+vm.runInContext(fs.readFileSync(path.join(docs, "runnable.js"), "utf8"), runnableCtx, { filename: "runnable.js" });
+const runnableJs = fs.readFileSync(path.join(docs, "runnable.js"), "utf8");
+ok(runnableJs.includes("compileProject") && runnableJs.includes("instantiate") && runnableJs.includes("formatCompileError") && runnableJs.includes("data-run"), "docs/runnable.js", "shared runner is not wired to the real compiler, Wasm loader and Run buttons");
+const badExample = runnableCtx.VelithPlayground.compileProject([{ name: "main.vel", source: 'fn main() {\n  let x: Int = "no"\n}' }], "main.vel");
+const badMessage = runnableCtx.VelithRunnable.formatCompileError(badExample, "main.vel");
+ok(badExample.ok === false && badMessage.short.includes("Compile failed") && badMessage.short.includes("E0301") && badMessage.short.includes("main.vel:2"), "docs/runnable.js", "compile error message does not name the error code and line: " + badMessage.short);
+ok(badMessage.text.includes("error[E0301]"), "docs/runnable.js", "compile error output does not include the full compiler diagnostic");
+for (const { name, count } of [{ name: "errors.html", count: 6 }, { name: "language-v019.html", count: 5 }]) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  for (const script of ["playground-compiler.js", "velith.js", "runnable.js"]) {
+    ok(new RegExp('<script src="' + script.replace(/\./g, "\\.") + '"></script>').test(html), name, "runnable guide does not load " + script);
+  }
+  const buttons = [...html.matchAll(/<button\b[^>]*\bdata-run\b[^>]*>/g)].map((m) => m[0]);
+  ok(buttons.length === count, name, `expected ${count} Run buttons, found ${buttons.length}`);
+  for (const tag of buttons) {
+    const attr = (key) => {
+      const m = new RegExp("\\b" + key + '="([^"]+)"').exec(tag);
+      return m ? m[1] : "";
+    };
+    const id = attr("id");
+    const sourceId = attr("data-source");
+    const outputId = attr("data-output");
+    const statusId = attr("data-status");
+    const entry = attr("data-entry") || "main.vel";
+    ok(/\bButton\b/.test(tag) && /\btype="button"/.test(tag) && id && sourceId && outputId && statusId, name, "Run button lacks Primer class, ids or data attributes: " + tag.slice(0, 90));
+    const sourceMatch = new RegExp('<code id="' + sourceId + '"[^>]*>([\\s\\S]*?)<\\/code>').exec(html);
+    const outputMatch = new RegExp('<code id="' + outputId + '"[^>]*>([\\s\\S]*?)<\\/code>').exec(html);
+    const statusTag = new RegExp('<p id="' + statusId + '"[^>]*>').exec(html);
+    const outputPre = new RegExp('<pre class="code-block"[^>]*aria-label="[^"]+"[^>]*><code id="' + outputId + '"').exec(html);
+    ok(!!sourceMatch, name, `source #${sourceId} is missing`);
+    ok(!!outputMatch, name, `output #${outputId} is missing`);
+    ok(!!statusTag && /\brole="status"/.test(statusTag[0]) && /\baria-live="polite"/.test(statusTag[0]), name, `status #${statusId} is not a polite status region`);
+    ok(!!outputMatch && /\baria-live="polite"/.test(outputMatch[0]) && !!outputPre, name, `output #${outputId} is not a labelled polite region`);
+    ok(!sourceMatch || !/\baria-live=/.test(sourceMatch[0]), name, `source #${sourceId} must not be a live region`);
+    if (!sourceMatch || !outputMatch) continue;
+    const source = decodeHtmlText(sourceMatch[1]);
+    const shown = decodeHtmlText(outputMatch[1]);
+    const result = runnableCtx.VelithPlayground.compileProject([{ name: entry, source }], entry);
+    ok(!!result && result.ok, name, `#${sourceId} does not compile with the shipped browser bundle: ` + (result && (result.message || result.error)));
+    if (!result || !result.ok) continue;
+    const lines = [];
+    let runError = null;
+    try {
+      const program = globalThis.Velith.instantiate(result.wasm, (line) => lines.push(line), {});
+      program.run("main");
+    } catch (e) {
+      runError = e && e.message ? e.message : String(e);
+    }
+    const actual = runError !== null ? runError : lines.join("\n");
+    ok(actual === shown, name, `shown output for #${outputId} does not match the compiler: shown ${JSON.stringify(shown)}, compiler ${JSON.stringify(actual)}`);
+  }
+}
 ok(wideproofText.includes("enum Tree {") && wideproofText.includes("proof wide_tree_size_mirror about tmirror") && wideproofText.includes("fn tmirror(t: Tree) -> Tree") && !wideproofText.includes("wide_tree_model"), "stdlib/wideproof.vel", "Tree proofs are not on the compiled enum and model functions");
 ok(fs.readFileSync(path.join(root, "compiler/src/proof.ts"), "utf8").includes("checkTreeModelBridge") && fs.readFileSync(path.join(root, "compiler/src/proof.ts"), "utf8").includes("Tree model bridge"), "compiler/src/proof.ts", "Tree model bridge check is missing");
 ok(fs.existsSync(path.join(root, "compiler/tests/v082.test.ts")) && fs.readFileSync(path.join(root, "compiler/tests/v082.test.ts"), "utf8").includes("missing arms") && fs.readFileSync(path.join(root, "compiler/tests/v082.test.ts"), "utf8").includes("Tree model bridge rejects drift"), "compiler/tests/v082.test.ts", "v0.82 tests are missing");

@@ -47,7 +47,7 @@
     <p class="lead">Velith uses <code>Result&lt;T, E&gt;</code> for operations that can fail and <code>Option&lt;T&gt;</code> for values that may be missing. The <code>?</code> operator passes a failure to the caller, and <code>unwrap</code>, <code>expect</code> and <code>panic</code> stop the program with a message that names the file and line.</p>
     <p class="built">Built in Velith. <a href="playground.html">Try these in the playground</a> · <a href="index.html">back to demos</a> · <a href="https://github.com/opencodepers/velith">GitHub</a></p>
 
-    <p class="app-hint">The outputs in this guide are real outputs from the Wasm build used by this site. On a native build, <code>parse_int</code> and <code>parse_float</code> errors also include the rejected text, for example <code>invalid integer: nope</code>.</p>
+    <p class="app-hint">The outputs in this guide are real outputs from the Wasm build used by this site. On a native build, <code>parse_int</code> and <code>parse_float</code> errors also include the rejected text, for example <code>invalid integer: nope</code>. Press <strong>Run</strong> on an example to compile the shown program with the browser compiler and print the real Wasm output.</p>
 
     <div class="tool-grid app-layout">
       <section class="tool-card Box" aria-labelledby="ex1-title" data-vc="card">
@@ -56,7 +56,7 @@
           <span class="meta Text text-small color-fg-muted">Result</span>
         </div>
         <p>A function that can fail returns <code>Result&lt;T, String&gt;</code>. Build <code>Ok(value)</code> on success and <code>Err(message)</code> on failure, then handle both arms with <code>match</code>.</p>
-        <pre class="code-block"><code>fn half(n: Int) -&gt; Result&lt;Int, String&gt; {
+        <pre class="code-block"><code id="ex1-source">fn half(n: Int) -&gt; Result&lt;Int, String&gt; {
     if n % 2 != 0 {
         return Err("odd number")
     }
@@ -73,7 +73,11 @@ fn main() {
         Err(err) =&gt; print("7 -&gt; error: " + err),
     }
 }</code></pre>
-        <pre class="code-block" aria-label="Example 1 output"><code>8 -&gt; 4
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="ex1-run" type="button" data-run data-source="ex1-source" data-output="ex1-output" data-status="ex1-status" data-entry="errors.vel" data-vc="button" data-variant="primary">Run Result example</button>
+        </div>
+        <p id="ex1-status" class="label app-meta" role="status" aria-live="polite">Loading the browser compiler...</p>
+        <pre class="code-block" aria-label="Example 1 real output"><code id="ex1-output" aria-live="polite">8 -&gt; 4
 7 -&gt; error: odd number</code></pre>
       </section>
 
@@ -83,7 +87,7 @@ fn main() {
           <span class="meta Text text-small color-fg-muted">? operator</span>
         </div>
         <p><code>expr?</code> evaluates to the success value, or returns the <code>Err</code> to the caller at once. Both functions return <code>Result&lt;..., String&gt;</code>, so <code>?</code> works at each step. If the return type does not match, the compiler gives E0327 with a suggestion.</p>
-        <pre class="code-block"><code>fn parse_positive(text: String) -&gt; Result&lt;Int, String&gt; {
+        <pre class="code-block"><code id="ex2-source">fn parse_positive(text: String) -&gt; Result&lt;Int, String&gt; {
     let value = parse_int(text)?
     if value &lt;= 0 {
         return Err("must be positive")
@@ -110,7 +114,11 @@ fn main() {
         Err(err) =&gt; print("error: " + err),
     }
 }</code></pre>
-        <pre class="code-block" aria-label="Example 2 output"><code>accepted 16
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="ex2-run" type="button" data-run data-source="ex2-source" data-output="ex2-output" data-status="ex2-status" data-entry="errors.vel" data-vc="button" data-variant="primary">Run ? operator example</button>
+        </div>
+        <p id="ex2-status" class="label app-meta" role="status" aria-live="polite">Loading the browser compiler...</p>
+        <pre class="code-block" aria-label="Example 2 real output"><code id="ex2-output" aria-live="polite">accepted 16
 error: must be positive
 error: invalid integer</code></pre>
       </section>
@@ -121,7 +129,7 @@ error: invalid integer</code></pre>
           <span class="meta Text text-small color-fg-muted">Option</span>
         </div>
         <p><code>Option&lt;T&gt;</code> is <code>Some(value)</code> or <code>None</code>. <code>?</code> on an <code>Option</code> returns <code>None</code> early, so the caller can decide what a missing value means.</p>
-        <pre class="code-block"><code>fn first_even(values: List&lt;Int&gt;) -&gt; Option&lt;Int&gt; {
+        <pre class="code-block"><code id="ex3-source">fn first_even(values: List&lt;Int&gt;) -&gt; Option&lt;Int&gt; {
     var i = 0
     while i &lt; len(values) {
         if values[i] % 2 == 0 {
@@ -147,7 +155,11 @@ fn main() {
         None =&gt; print("no even number"),
     }
 }</code></pre>
-        <pre class="code-block" aria-label="Example 3 output"><code>even: 5
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="ex3-run" type="button" data-run data-source="ex3-source" data-output="ex3-output" data-status="ex3-status" data-entry="errors.vel" data-vc="button" data-variant="primary">Run Option example</button>
+        </div>
+        <p id="ex3-status" class="label app-meta" role="status" aria-live="polite">Loading the browser compiler...</p>
+        <pre class="code-block" aria-label="Example 3 real output"><code id="ex3-output" aria-live="polite">even: 5
 no even number</code></pre>
       </section>
 
@@ -157,11 +169,15 @@ no even number</code></pre>
           <span class="meta Text text-small color-fg-muted">Stop on purpose</span>
         </div>
         <p><code>unwrap()</code> returns the value or stops; <code>expect("message")</code> adds your own message first. <code>panic("message")</code> stops directly. The message includes the file and line where the failure happened, and the program exits with code 1 on native builds. In Wasm, the page shows the panic message in its error state and the console logs it.</p>
-        <pre class="code-block"><code>fn main() {
+        <pre class="code-block"><code id="ex4-source">fn main() {
     let answer: Result&lt;Int, String&gt; = Err("bad input")
     print(from_int(answer.expect("need a number")))
 }</code></pre>
-        <pre class="code-block" aria-label="Example 4 output"><code>panic: need a number: bad input at errors.vel:3</code></pre>
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="ex4-run" type="button" data-run data-source="ex4-source" data-output="ex4-output" data-status="ex4-status" data-entry="errors.vel" data-vc="button" data-variant="primary">Run panic example</button>
+        </div>
+        <p id="ex4-status" class="label app-meta" role="status" aria-live="polite">Loading the browser compiler...</p>
+        <pre class="code-block" aria-label="Example 4 real output"><code id="ex4-output" aria-live="polite">panic: need a number: bad input at errors.vel:3</code></pre>
         <p class="app-hint">On <code>Option</code>, <code>unwrap()</code> reports <code>called unwrap on Option::None at file:line</code>. On <code>Result</code>, <code>unwrap()</code> includes the error value when it is a <code>String</code>.</p>
       </section>
 
@@ -171,7 +187,7 @@ no even number</code></pre>
           <span class="meta Text text-small color-fg-muted">std/json · parse_int_or</span>
         </div>
         <p>Fallible standard library calls return <code>Result</code>: <code>parse_int</code>, <code>parse_float</code>, <code>std/json</code> <code>parse</code>, and <code>std/io</code> <code>read_file</code> and <code>write_file</code>. <code>web::fetch</code> sends network, timeout and non-2xx HTTP failures to <code>on_error(message)</code>. When the old behaviour is what you want, use the clearly named <code>parse_int_or</code> and <code>parse_float_or</code>.</p>
-        <pre class="code-block"><code>import std::json as json
+        <pre class="code-block"><code id="ex5-source">import std::json as json
 
 fn main() {
     let doc = json::parse("[1,]")
@@ -181,7 +197,11 @@ fn main() {
     }
     print("fallback: " + from_int(parse_int_or("not a number", 0)))
 }</code></pre>
-        <pre class="code-block" aria-label="Example 5 output"><code>json error: trailing comma in array at byte 3
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="ex5-run" type="button" data-run data-source="ex5-source" data-output="ex5-output" data-status="ex5-status" data-entry="errors.vel" data-vc="button" data-variant="primary">Run std/json example</button>
+        </div>
+        <p id="ex5-status" class="label app-meta" role="status" aria-live="polite">Loading the browser compiler...</p>
+        <pre class="code-block" aria-label="Example 5 real output"><code id="ex5-output" aria-live="polite">json error: trailing comma in array at byte 3
 fallback: 0</code></pre>
         <p class="app-hint">The <a href="todo.html">Todo CLI</a> uses <code>?</code> for file reads, writes and JSON, and prints a clear message for invalid stored JSON, missing ids and save errors. The <a href="weather.html">weather page</a> handles fetch and JSON errors. The playground preset <strong>Result and ? end to end</strong> runs a full example in your browser.</p>
       </section>
@@ -192,7 +212,7 @@ fallback: 0</code></pre>
           <span class="meta Text text-small color-fg-muted">v0.28 · map · and_then · ok_or · ?</span>
         </div>
         <p>New in v0.28: <code>Option</code> has <code>is_some()</code>, <code>is_none()</code>, <code>unwrap_or(default)</code>, <code>map(f)</code>, <code>and_then(f)</code> and <code>ok_or(err)</code>. <code>Result</code> has <code>is_ok()</code>, <code>is_err()</code>, <code>unwrap_or(default)</code>, <code>map(f)</code>, <code>map_err(f)</code> and <code>and_then(f)</code>. Failure variants pass through <code>map</code>, <code>map_err</code> and <code>and_then</code> unchanged, and <code>?</code> works with the results, for example <code>lookup(xs, i).ok_or("missing")?</code>.</p>
-        <pre class="code-block"><code>fn half(n: Int) -&gt; Result&lt;Int, String&gt; {
+        <pre class="code-block"><code id="ex6-source">fn half(n: Int) -&gt; Result&lt;Int, String&gt; {
     if n % 2 == 0 {
         return Ok(n / 2)
     }
@@ -227,7 +247,11 @@ fn main() {
     print(lookup(xs, 0).map(fn (n: Int) -&gt; Int { n + 5 }).and_then(fn (n: Int) -&gt; Option&lt;Int&gt; { Some(n * 2) }).unwrap_or(0))
     print(lookup(xs, 9).is_none())
 }</code></pre>
-        <pre class="code-block" aria-label="Example 6 output"><code>5
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="ex6-run" type="button" data-run data-source="ex6-source" data-output="ex6-output" data-status="ex6-status" data-entry="errors.vel" data-vc="button" data-variant="primary">Run methods example</button>
+        </div>
+        <p id="ex6-status" class="label app-meta" role="status" aria-live="polite">Loading the browser compiler...</p>
+        <pre class="code-block" aria-label="Example 6 real output"><code id="ex6-output" aria-live="polite">5
 0
 true
 got 40
@@ -244,8 +268,10 @@ true</code></pre>
     </footer>
   </main>
 
+  <script src="playground-compiler.js"></script>
   <script src="velith.js"></script>
   <script src="primer-theme.js"></script>
+  <script src="runnable.js"></script>
   <script>
     Velith.initTheme();
   </script>

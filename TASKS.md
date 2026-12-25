@@ -2,6 +2,12 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Site patch: runnable core language guides (2026-12-25)
+
+- [x] Add Run buttons to the six examples in `docs/errors.html` and the five examples in `docs/language-v019.html` with a shared `docs/runnable.js`: compile the shown source with the real browser bundle, run Wasm with `Velith.instantiate`, print the real output in a labelled polite region, and show a short compile error with code, file and line plus the full diagnostic.
+- [x] Extend `scripts/check_site.mjs` to compile and run every new Run example with the shipped bundle, compare the output with the shown output, and guard live-region, script and error-message wiring. If a page has no dedicated language guide on the site, state that honestly and leave it unchanged.
+- [x] Checks: `check_site` 9,409 checks across 46 pages and 11 redirect stubs, `check_demos` 1,471 assertions; browser check at 1440/390 px in dark, light and high-contrast with all 11 buttons matching the shown output, zero console errors and no overflow at 390 or 320 px. PR opened; live Pages verification after merge.
+
 ## Site patch: enums and match guide for v0.82.0 (2026-12-25)
 
 - [x] Add `docs/language-enums.html` (Primer language page): plain enum, recursive and mutual enums, complete `match`, real `E0322`/`E0301` messages from `velith check`, plain statement that guards, nested patterns and `_` wildcards are not supported yet, real `examples/treefold.vel` source and output `tree size 4 fold 10 mirrored fold 10`.
