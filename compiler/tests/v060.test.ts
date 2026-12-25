@@ -85,12 +85,12 @@ test("v0.60 compact Merkle-chunk audit anchors v2, proofs, mixed ledger, server 
   }
 
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.79.0");
+  assert.equal(pkg.version, "0.80.0");
   assert.equal(pkg.scripts["test:anchor"], "node ../scripts/test_anchor.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.79.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.79.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.79.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.79.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.80.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.80.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.80.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.80.0"));
 
   const spec = read("docs/spec/35-audit-anchors.md");
   assert.equal(spec, read("docs/docs/spec/35-audit-anchors.md"), "spec 35 mirror matches");
@@ -141,7 +141,7 @@ test("v0.60 compact Merkle-chunk audit anchors v2, proofs, mixed ledger, server 
     "1,563",
     "2 KB",
     "178 checks",
-    "0.79.0",
+    "0.80.0",
   ]) {
     assert.ok(anchorsHtml.includes(needle), `anchors.html covers ${needle}`);
   }
@@ -149,8 +149,8 @@ test("v0.60 compact Merkle-chunk audit anchors v2, proofs, mixed ledger, server 
   assert.ok(decisions.includes("## D-0111:") && decisions.includes("## D-0112:"), "DECISIONS has D-0111 and D-0112");
   assert.ok(read("CHANGELOG.md").includes("## [0.60.0] - 2026-12-23"));
   assert.ok(read("CHANGELOG.md").includes("## [0.59.0] - 2026-12-23"), "CHANGELOG keeps 0.59.0");
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.79.0)"));
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.80.0)"));
   assert.ok(read("TASKS.md").includes("v0.60.0 Compact Merkle-chunk audit anchors"));
   assert.ok(read("docs/built-data.js").includes("audit-anchors.jsonl"));
-  assert.ok(read("README.md").includes("v0.79.0") && read("README.md").includes("Compact Merkle-chunk audit anchors"));
+  assert.ok(read("README.md").includes("v0.80.0") && read("README.md").includes("Compact Merkle-chunk audit anchors"));
 });

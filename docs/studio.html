@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Animation studio · Velith</title>
-  <meta name="description" content="Velith animation studio: four live Velith scenes with a fixed-step clock, spring motion, camera path keys, colour blend weight and one-shot latch, live proof status, a read-only source panel that reads the real scene file, an 8 s 30 fps WebM recorder, a real 320 px 12.5 fps GIF export with per-frame adaptive palettes, and downloadable scene clips.">
+  <meta name="description" content="Velith animation studio: four live Velith scenes with a fixed-step clock, spring motion, camera path keys, colour blend weight and one-shot latch, live proof status, a read-only source panel that reads the real scene file, an 8 s 30 fps WebM or MP4 recorder with a synthesized Opus scene soundtrack, a real 320 px 12.5 fps GIF export with per-frame adaptive palettes, and downloadable scene clips in WebM, MP4 and GIF.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <script>
     (function () {
@@ -60,23 +60,23 @@
       </ul></nav>
       <div class="rail-foot">
         Drive the clock, scrub the 8 s loop, bend the two camera keys, move the colour and glow knobs and change the shard count. Pick one of four Velith scenes, read and edit its real source, and record the loop as a WebM file. Every control changes the Velith scene.<br>
-        <a href="tide.html">Ember tide (v0.79.0)</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a><br>
+        <a href="tide.html">Ember tide (v0.80.0)</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a><br>
         <a href="studio-gallery.html">Studio gallery</a> · <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
       <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Animation studio.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.79.0</p>
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.80.0</p>
       <h1 class="display">An animation studio, <em>with its maths on trial.</em></h1>
-      <p class="lead">This page runs four real Velith scenes, each compiled to Wasm from its own source file: <code>demos/studio.vel</code> (sunset crystal), <code>demos/studio_rain.vel</code> (cold night rain), <code>demos/studio_ember.vel</code> (warm ember ring) and <code>demos/studio_orbit.vel</code> (slow orbit). A fixed-step 1/60 s clock advances up to 2,400 point-sprite shards; two camera keys bend a cubic Bezier path; the colour knob drives the proved fixed-point blend weight; the glow knob shapes size and light; a one-shot latch ignites at 1.8 s. Every knob flows into Velith through the web module; Velith does the per-frame maths and the drawing. The <b>Record 8 s loop</b> button captures 240 frames at 30 fps from the same fixed-step clock into a real <code>.webm</code> download at the canvas backing resolution, with no watermark and no browser UI. During that recording the page also keeps 100 downsampled frames at 320 px wide and turns them into a real animated <code>.gif</code> download with its own LZW encoder in the page, at 12.5 fps. Every scene also has committed WebM and GIF clips below, with their byte sizes shown before you click. The canvas renders at full CSS resolution with no downscale, and the adaptive draw budget cuts in 20% steps only down to a floor of 1,440 (60% of capacity) if measured frame time stays above 18.5 ms.</p>
+      <p class="lead">This page runs four real Velith scenes, each compiled to Wasm from its own source file: <code>demos/studio.vel</code> (sunset crystal), <code>demos/studio_rain.vel</code> (cold night rain), <code>demos/studio_ember.vel</code> (warm ember ring) and <code>demos/studio_orbit.vel</code> (slow orbit). A fixed-step 1/60 s clock advances up to 2,400 point-sprite shards; two camera keys bend a cubic Bezier path; the colour knob drives the proved fixed-point blend weight; the glow knob shapes size and light; a one-shot latch ignites at 1.8 s. Every knob flows into Velith through the web module; Velith does the per-frame maths and the drawing. The <b>Record 8 s loop</b> button captures 240 frames at 30 fps from the same fixed-step clock into a real <code>.webm</code> or <code>.mp4</code> download at the canvas backing resolution, with no watermark and no browser UI. By default the clip carries the scene soundtrack: a deterministic 8 s stereo pad synthesized in the page (<code>studio-sound.js</code>) and encoded as Opus alongside the VP9 video. The Sound selector can turn it off. Every scene also has committed WebM, MP4 and GIF clips below, with their byte sizes shown before you click. During that recording the page also keeps 100 downsampled frames at 320 px wide and turns them into a real animated <code>.gif</code> download with its own LZW encoder in the page, at 12.5 fps.  The canvas renders at full CSS resolution with no downscale, and the adaptive draw budget cuts in 20% steps only down to a floor of 1,440 (60% of capacity) if measured frame time stays above 18.5 ms.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/studio.vel">studio.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_rain.vel">studio_rain.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_ember.vel">studio_ember.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_orbit.vel">studio_orbit.vel</a> · <a href="playground.html">Playground</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
 
       <div class="tool-grid app-layout">
         <section class="tool-card Box" aria-labelledby="st-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="st-title">Animation studio workbench</span>
-            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.79.0</span>
+            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.80.0</span>
           </div>
           <div class="gl-stage anim-stage">
             <canvas id="studio-canvas" aria-label="Animation studio: a live Velith scene of glowing point-sprite shards with a fixed-step clock, spring motion, a moving camera and an igniting core, drawn by Velith through WebGL"></canvas>
@@ -127,10 +127,22 @@
               <input class="anim-scrub" id="st-cam-b" type="range" min="0" max="100" step="1" value="70" aria-label="Camera path key B: second Bezier control height">
             </div>
           </div>
+          <div class="st-rec-row st-format-row">
+            <label class="app-meta" for="st-format">Format</label>
+            <select class="st-select st-select-inline" id="st-format" aria-label="Recording format">
+              <option value="webm" selected>WebM · VP9 video + Opus audio</option>
+              <option value="mp4">MP4 · VP9 video + Opus audio</option>
+            </select>
+            <label class="app-meta" for="st-audio">Sound</label>
+            <select class="st-select st-select-inline" id="st-audio" aria-label="Scene soundtrack">
+              <option value="on" selected>Scene soundtrack on</option>
+              <option value="off">Silent</option>
+            </select>
+          </div>
           <div class="st-rec-row">
             <button class="Button Button--primary Button--small" id="st-record" type="button">Record 8 s loop</button>
             <progress class="st-progress" id="st-rec-progress" max="240" value="0" aria-label="Recording progress: frames captured of 240"></progress>
-            <span class="app-meta" id="st-rec-status" aria-live="polite">No recording yet. Choose a scene, then record the 8 s loop to a WebM file.</span>
+            <span class="app-meta" id="st-rec-status" aria-live="polite">No recording yet. Choose a scene, a format (WebM or MP4) and sound, then record the 8 s loop.</span>
             <span class="app-meta">File size <b id="st-rec-size">0 B</b></span>
           </div>
           <div class="st-rec-row st-gif-row">
@@ -143,9 +155,9 @@
             <span class="app-meta">The fixed-step clock, spring motion, Bezier camera path, fixed-point blend weight, latch and packed vertices are computed in Velith every frame. Frame and CPU times come from real clocks, not fixed numbers.</span>
           </div>
           <p id="st-status" class="label app-meta" aria-live="polite">Loading studio.wasm...</p>
-          <p class="app-hint"><b>Share it:</b> open this page on a phone or a desktop. The canvas never shrinks below CSS pixels or the device pixel ratio (615x380 px @ 1x at 1440 px, 326x300 px @ 1x at 390 px). The adaptive budget never falls below 1,440 of 2,400 shards (60%). Every control changes what you see. The scene selector swaps the compiled Velith Wasm program without a page reload; switching is blocked while a recording runs.</p>
-          <p class="app-hint"><b>What the recorder does:</b> it asks the canvas for a stream with <code>canvas.captureStream(0)</code>, draws 240 frames at clock times 0, 1/30, 2/30 ... 239/30 s from the same fixed-step clock, and calls <code>requestFrame()</code> once per frame. MediaRecorder encodes those frames into WebM at the full canvas backing resolution (for example 615x380 at 1440 px @ 1x or 1230x760 at 2x), with no watermark and no browser UI. Progress and file size update from real recorded bytes while it runs. If the browser lacks <code>captureStream</code>, <code>requestFrame</code> or WebM MediaRecorder support, the page shows a clear <code>Cannot record:</code> error and no file is produced. <b>What it does not do:</b> the file has no audio; MediaRecorder timestamps use real time, so a stalling tab can make the clip run longer than 8 s even though the program still captures every fixed-step frame in order; the page does not offer MP4 or server-side encoding; the first and last frames fade to the background so the loop seam is clean, not a hard cut.</p>
-          <p class="app-hint"><b>What the GIF export does:</b> during the 8 s WebM recording, the page copies 100 canvas frames at 320 px wide (height follows the canvas aspect, for example 198 px at 1440 px @ 1x) and clock times from 0 to 7.96 s, then the <b>Export GIF</b> button encodes them in this page with its own GIF89a LZW writer. Each frame gets a per-frame adaptive palette from median cut over that frame's colours (4-bit RGB bins, up to 256 local colours), while a 256-entry global palette using a 216-colour 6x6x6 RGB cube stays in the file as the fallback. The page encodes both ways, compares the real byte sizes, downloads the smaller file for that scene and reports both sizes and whether the adaptive palette or the fixed global fallback won. The file is a real animated <code>.gif</code> download named <code>studio-sunset-loop.gif</code>, <code>studio-rain-loop.gif</code>, <code>studio-ember-loop.gif</code> or <code>studio-orbit-loop.gif</code>: 320 px wide, 100 frames, 8 cs per frame (12.5 fps), infinite loop and no audio. GIF timing is stored in centiseconds, so players show 12.5 fps. If capture or encoding is unavailable, the page shows a clear error and no GIF file. <b>What it does not do:</b> no audio, no MP4, no server-side encoding, and the reported palette trade-off is byte size versus colour accuracy on the frames actually captured.</p>
+          <p class="app-hint"><b>Share it:</b> open this page on a phone or a desktop. The canvas never shrinks below CSS pixels or the device pixel ratio (610x380 px @ 1x at 1440 px, 326x300 px @ 1x at 390 px). The adaptive budget never falls below 1,440 of 2,400 shards (60%). Every control changes what you see. The scene selector swaps the compiled Velith Wasm program without a page reload; switching is blocked while a recording runs.</p>
+          <p class="app-hint"><b>What the recorder does:</b> it asks the canvas for a stream with <code>canvas.captureStream(0)</code>, draws 240 frames at clock times 0, 1/30, 2/30 ... 239/30 s from the same fixed-step clock, and calls <code>requestFrame()</code> once per frame. MediaRecorder encodes those frames at the full canvas backing resolution (for example 610x380 at 1440 px @ 1x or 1220x760 at 2x), with no watermark and no browser UI, into a WebM container or an MP4 container (format selector). When sound is on, the page renders the selected scene's 8 s stereo soundtrack with <code>studio-sound.js</code>, plays it through Web Audio into a media stream destination, adds that audio track to the canvas stream and starts it together with the recorder, so the file has a real Opus audio track beside the VP9 video. Progress and file size update from real recorded bytes while it runs. If the browser lacks <code>captureStream</code>, <code>requestFrame</code> or the chosen MediaRecorder format, the page shows a clear <code>Cannot record:</code> error and no file is produced. <b>What it does not do:</b> the soundtrack is a synthesized pad per scene, not a microphone recording and not licensed music; the MP4 holds VP9 video and Opus audio, not H.264 or AAC, so players that lack VP9/Opus in MP4 may not open it; GIF export is always silent; MediaRecorder timestamps use real time, so a stalling tab can make the clip run longer than 8 s even though the program still captures every fixed-step frame in order; there is no server-side encoding; the first and last frames fade to the background so the loop seam is clean, not a hard cut, and the soundtrack uses the same 0..0.45 s fade in and fade out to 7.80 s.</p>
+          <p class="app-hint"><b>What the GIF export does:</b> during the 8 s recording, the page copies 100 canvas frames at 320 px wide (height follows the canvas aspect, for example 198 px at 1440 px @ 1x) and clock times from 0 to 7.96 s, then the <b>Export GIF</b> button encodes them in this page with its own GIF89a LZW writer. Each frame gets a per-frame adaptive palette from median cut over that frame's colours (4-bit RGB bins, up to 256 local colours), while a 256-entry global palette using a 216-colour 6x6x6 RGB cube stays in the file as the fallback. The page encodes both ways, compares the real byte sizes, downloads the smaller file for that scene and reports both sizes and whether the adaptive palette or the fixed global fallback won. The file is a real animated <code>.gif</code> download named <code>studio-sunset-loop.gif</code>, <code>studio-rain-loop.gif</code>, <code>studio-ember-loop.gif</code> or <code>studio-orbit-loop.gif</code>: 320 px wide, 100 frames, 8 cs per frame (12.5 fps), infinite loop and no audio (GIF has no sound track, even when the recorded clip has one). GIF timing is stored in centiseconds, so players show 12.5 fps. If capture or encoding is unavailable, the page shows a clear error and no GIF file. <b>What it does not do:</b> no audio in GIF, no server-side encoding, and the reported palette trade-off is byte size versus colour accuracy on the frames actually captured.</p>
         </section>
 
         <aside class="tool-card Box app-side" aria-labelledby="st-how">
@@ -159,10 +171,10 @@
             <li><b>Fixed-step clock:</b> the 8 s loop uses <code>tl::fixed_clock_new(1/60)</code>, <code>fixed_clock_advance</code>, <code>fixed_clock_seek</code> and <code>fixed_clock_time_at</code>, so elapsed time advances in whole 1/60 s steps. Recording advances the same clock by exactly two steps per captured frame (1/30 s) and never skips or repeats a frame index.</li>
             <li><b>Camera keys:</b> the eye rides <code>tl::bezier_vec3_eval(p0, p1, p2, p3, lt / 8)</code>. Key A and key B raise or lower the two control points; the colour knob also adds a proved fixed-point lift from <code>tl::fixed_scalar_sample(0, 10, w, 1000)</code>.</li>
             <li><b>Springs and latch:</b> every shard uses <code>tl::spring</code> with a seeded delay and lands by 1.25; <code>tl::latch_update_loop</code> watches the <code>spark</code> event at 1.8 s, records <code>fired_at</code>, stays on across loop wraps and warms the core.</li>
-            <li><b>Recording host:</b> <code>demos/velith.js</code> (same file as <code>docs/velith.js</code>) owns the browser side: <code>record_start</code>, <code>record_frame</code>, <code>record_stop</code>, <code>record_bytes</code>, <code>record_state</code> and <code>record_error</code> wrap <code>captureStream(0)</code>, <code>requestFrame()</code>, <code>MediaRecorder</code> and a Blob download. The page code disposes the old Velith program before loading another scene, which stops its animation and removes its event listeners.</li>
+            <li><b>Recording host:</b> <code>demos/velith.js</code> (same file as <code>docs/velith.js</code>) owns the browser side: <code>record_config</code>, <code>record_start</code>, <code>record_frame</code>, <code>record_stop</code>, <code>record_bytes</code>, <code>record_state</code>, <code>record_error</code>, <code>record_name</code> and <code>record_audio</code> wrap <code>captureStream(0)</code>, <code>requestFrame()</code>, <code>MediaRecorder</code>, Web Audio (the scene soundtrack from <code>docs/studio-sound.js</code>), a Blob download and the real file name. The page code disposes the old Velith program before loading another scene, which stops its animation and removes its event listeners.</li>
             <li><b>Full-resolution adaptive budget:</b> one 6-float vertex per shard (stride 24), 11 static bases, global trig per frame, one packed upload and one point-sprite draw per frame. The backing store stays at full CSS resolution and at least 1x device pixel ratio. The draw count starts at the requested count (2,000 by default), cuts in 20% steps only when honest measured frame time stays over 18.5 ms, and never falls below 1,440 (60% of 2,400).</li>
           </ul>
-          <p class="app-hint"><b>What only a real browser can check:</b> shader compilation, rendered pixels, real frame rate, layout at 390 px, real input events and MediaRecorder output. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), compares paused frames, moves every control, switches all four scenes, records a WebM clip and checks it with ffprobe and pixel sampling, and checks layout at 1440 and 390 px. Software frame times on one machine are not hardware GPU speed.</p>
+          <p class="app-hint"><b>What only a real browser can check:</b> shader compilation, rendered pixels, real frame rate, layout at 390 px, real input events and MediaRecorder output. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), compares paused frames, moves every control, switches all four scenes, records WebM and MP4 clips with the real Opus audio track, checks them with ffprobe, ffmpeg and volume measurement, and checks layout at 1440 and 390 px. Software frame times on one machine are not hardware GPU speed.</p>
         </aside>
       </div>
 
@@ -182,15 +194,16 @@
 
       <section class="tool-card Box gl-code" aria-labelledby="st-api-title">
         <div class="tool-head Subhead d-flex items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="st-api-title">How the studio scenes are built in v0.79.0</span>
-          <span class="meta Text text-small color-fg-muted">fixed-step clock · spring · Bezier camera · blend weight · latch · point sprites · WebM recorder</span>
+          <span class="label Label Label--secondary" id="st-api-title">How the studio scenes are built in v0.80.0</span>
+          <span class="meta Text text-small color-fg-muted">fixed-step clock · spring · Bezier camera · blend weight · latch · point sprites · WebM/MP4 recorder · Opus soundtrack</span>
         </div>
         <ul class="app-notes">
           <li><b>Real sampler:</b> the colour knob is clamped by <code>tl::fixed_blend_weight(raw, 1000)</code>, which calls <code>ap::fixed_weight</code> in <code>stdlib/animproof.vel</code>; <code>tl::fixed_scalar_sample(0, 10, w, 1000)</code> calls <code>ap::fixed_scalar_num</code>. Both the palette and the camera lift use those values and are visible in each scene and the HUD.</li>
           <li><b>Proven integer core:</b> the theorems <code>fixed_scalar_lower_bound</code>, <code>fixed_scalar_upper_bound</code>, <code>fixed_scalar_concrete</code>, <code>fixed_weight_within_range</code> and <code>fixed_weight_concrete</code> are checked by the existing kernel over Nat inputs for the exact arithmetic in those two functions. Negative inputs, Int overflow and Float conversion/division rounding are tested, not proved.</li>
           <li><b>Clock, spring and latch:</b> the fixed clock advances in whole steps and loops every 8 s; <code>tl::spring(clamp((t - seed) / 1.5, 0, 1.25))</code> scales each shard's rise; <code>tl::event_strength(events, lt, 0.5)</code> adds a short flash and <code>tl::latch_update_loop</code> keeps the latch on until reset.</li>
-          <li><b>Recording:</b> the Velith frame loop checks the recording frame index against the real elapsed time, draws clock time k/30 s once, calls <code>web::record_frame(c)</code>, then advances the fixed clock by 1/30 s (two 1/60 s steps) and updates the progress bar, byte size and button text. After frame 239 it calls <code>web::record_stop(c, "studio-...-loop.webm")</code>; the host waits for the final MediaRecorder chunk, builds the Blob and clicks a download anchor. No recording library or server is used.</li>
-          <li><b>Adaptive draw budget and sharpness:</b> <code>demos/velith.js</code> always sizes the backing store to CSS pixels times device pixel ratio; it never shrinks the canvas. The shader draws one <code>gl.POINTS</code> vertex per shard with additive blending. The Wasm loop measures real frame deltas, cuts the drawn count in 20% steps only when the average stays above 18.5 ms, stops at 1,440 (60% of 2,400), and reports the honest drawn count and backing-store size. <code>tools/webgl-check.mjs</code> fails a page whose backing store is below 0.9x CSS pixels, below 1x DPR, or whose drawn count falls below 60% of capacity.</li>
+          <li><b>Recording:</b> the Velith frame loop checks the recording frame index against the real elapsed time, draws clock time k/30 s once, calls <code>web::record_frame(c)</code>, then advances the fixed clock by 1/30 s (two 1/60 s steps) and updates the progress bar, byte size and button text. Before recording it calls <code>web::record_config(c, format, scene, sound)</code> with the real selector values. After frame 239 it calls <code>web::record_stop(c, "studio-...-loop.webm")</code>; the host keeps the file extension matching the chosen container, waits for the final MediaRecorder chunk, builds the Blob and clicks a download anchor. No recording library or server is used.</li>
+          <li><b>Soundtrack:</b> <code>docs/studio-sound.js</code> renders deterministic stereo 48 kHz PCM for each scene from fixed formulas (sine pad with slow LFO, a soft strike at the 1.8 s latch, high-passed noise for rain), applies the same 0..0.45 s fade in and fade out to 7.80 s as the picture and normalizes the peak to 0.5 (-6 dBFS). The same file runs in Node, so tests check length, peak, RMS and the zero loop seam without a browser.</li>
+            <li><b>Adaptive draw budget and sharpness:</b> <code>demos/velith.js</code> always sizes the backing store to CSS pixels times device pixel ratio; it never shrinks the canvas. The shader draws one <code>gl.POINTS</code> vertex per shard with additive blending. The Wasm loop measures real frame deltas, cuts the drawn count in 20% steps only when the average stays above 18.5 ms, stops at 1,440 (60% of 2,400), and reports the honest drawn count and backing-store size. <code>tools/webgl-check.mjs</code> fails a page whose backing store is below 0.9x CSS pixels, below 1x DPR, or whose drawn count falls below 60% of capacity.</li>
         </ul>
         <pre class="code-block"><code>import std::timeline as tl
 // Fixed-step 1/60 s clock over the 8 s loop, advanced by speed-scaled deltas.
@@ -216,9 +229,9 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
       <section class="tool-card Box st-pack" id="studio-pack" aria-labelledby="st-pack-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="st-pack-title">Scene share pack · committed clips</span>
-          <span class="meta Text text-small color-fg-muted">WebM and GIF per scene · byte sizes read from files</span>
+          <span class="meta Text text-small color-fg-muted">WebM, MP4 and GIF per scene · byte sizes read from files</span>
         </div>
-        <p class="app-hint">Take a clip away and post it. Each scene has a committed 8 s WebM loop and a committed 320 px 12.5 fps GIF in <code>docs/assets/</code>. The download buttons show each file's real byte size before you click; sizes and clip facts come from the generated gallery data, which is built from the files on disk by <code>scripts/build_studio_gallery.mjs</code>. The live GIF export above writes the same format from the frames captured in your browser. <a href="studio-gallery.html">Open the full studio gallery</a> for still frames, sources, Wasm sizes and what each clip proves.</p>
+        <p class="app-hint">Take a clip away and post it. Each scene has a committed 8 s WebM loop, a committed 8 s MP4 (both with the Opus scene soundtrack) and a committed 320 px 12.5 fps silent GIF in <code>docs/assets/</code>. The download buttons show each file's real byte size before you click; sizes and clip facts come from the generated gallery data, which is built from the files on disk by <code>scripts/build_studio_gallery.mjs</code>. The live GIF export above writes the same format from the frames captured in your browser. <a href="studio-gallery.html">Open the full studio gallery</a> for still frames, sources, Wasm sizes and what each clip proves.</p>
         <div class="st-pack-grid" id="st-pack-grid"><p class="app-meta">Loading committed clip sizes from studio-gallery-data.js...</p></div>
       </section>
 
@@ -245,6 +258,7 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
   <script src="proof-render.js"></script>
   <script src="velith.js"></script>
   <script src="studio-gallery-data.js"></script>
+  <script src="studio-sound.js"></script>
   <script src="primer-theme.js"></script>
   <script>
     (function () {
@@ -590,7 +604,7 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         var recStatus = document.getElementById("st-rec-status");
         var text = recStatus ? recStatus.textContent || "" : "";
         if (canvas.getAttribute("data-recording") === "1") return;
-        if (!/^Saved studio-(sunset|rain|ember|orbit)-loop\.webm/.test(text)) return;
+        if (!/^Saved studio-(sunset|rain|ember|orbit)-loop\.(webm|mp4)/.test(text)) return;
         if (!currentProgram || typeof currentProgram.takeGifFrames !== "function") return;
         var info = currentProgram.takeGifFrames(canvas);
         if (!info || !info.frames || info.frames.length < info.expectedFrames) {
@@ -678,11 +692,13 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
           card.appendChild(h3);
           var facts = document.createElement("p");
           facts.className = "app-meta";
-          facts.textContent = entry.source.path + " (" + entry.source.bytes.toLocaleString("en-US") + " bytes) · " + entry.wasm.bytes.toLocaleString("en-US") + " byte wasm · " + entry.webm.width + "x" + entry.webm.height + " WebM · " + entry.webm.frames + " frames · " + entry.webm.durationSeconds.toFixed(2) + " s";
+          facts.textContent = entry.source.path + " (" + entry.source.bytes.toLocaleString("en-US") + " bytes) · " + entry.wasm.bytes.toLocaleString("en-US") + " byte wasm · " + entry.webm.width + "x" + entry.webm.height + " · " + entry.webm.frames + " frames · " + entry.webm.durationSeconds.toFixed(2) + " s · Opus soundtrack";
           card.appendChild(facts);
           var actions = document.createElement("div");
           actions.className = "st-pack-actions";
-          [["WebM", entry.webm.path, entry.webm.bytes], ["GIF", entry.gif.path, entry.gif.bytes]].forEach(function (item) {
+          var dlItems = [["WebM", entry.webm.path, entry.webm.bytes], ["GIF", entry.gif.path, entry.gif.bytes]];
+          if (entry.mp4) dlItems.splice(1, 0, ["MP4", entry.mp4.path, entry.mp4.bytes]);
+          dlItems.forEach(function (item) {
             var a = document.createElement("a");
             a.className = "Button Button--small " + (item[0] === "GIF" ? "Button--primary" : "Button--secondary");
             a.href = assetHref(item[1]);

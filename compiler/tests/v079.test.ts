@@ -1,4 +1,4 @@
-// v0.79.0 tests: rain clip re-record and 2% seam limit, adaptive GIF palettes,
+// v0.80.0 tests: rain clip re-record and 2% seam limit, adaptive GIF palettes,
 // read-only source panel, fourth orbit scene and release wiring.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -21,20 +21,20 @@ function ffmpegPath(): string {
     const r = spawnSync(candidate, ["-version"], { stdio: "ignore" });
     if (r.status === 0) return candidate;
   }
-  throw new Error("ffmpeg is required for the v0.79.0 seam test");
+  throw new Error("ffmpeg is required for the v0.80.0 seam test");
 }
 
-test("v0.79.0 rain clip is re-recorded with the current source and the clip check fails above the 2% seam limit", () => {
+test("v0.80.0 rain clip is re-recorded with the current source and the clip check fails above the 2% seam limit", () => {
   const rain = read("demos/studio_rain.vel");
-  assert.ok(rain.includes("var b = (7.25 - t) / 0.45"), "rain loop_fade ends at 7.25 s");
+  assert.ok(rain.includes("var b = (7.10 - t) / 0.45"), "rain loop_fade ends at 7.10 s");
   assert.equal(read("docs/demos/studio_rain.vel"), rain, "rain source copy matches");
-  assert.equal(statSync(join(root, "docs/demos/studio_rain.wasm")).size, 112812, "rain wasm stays 112,812 bytes");
+  assert.equal(statSync(join(root, "docs/demos/studio_rain.wasm")).size, 113713, "rain wasm is 113,713 bytes");
   const data = gallery();
   const expected = {
-    sunset: { bytes: 1062140, frames: 240, seam: 0.0012 },
-    rain: { bytes: 1663491, frames: 239, seam: 0 },
-    ember: { bytes: 791188, frames: 240, seam: 0 },
-    orbit: { bytes: 814360, frames: 238, seam: 0 },
+    sunset: { bytes: 1186296, frames: 240, seam: 0.00028 },
+    rain: { bytes: 1765685, frames: 240, seam: 0 },
+    ember: { bytes: 882733, frames: 239, seam: 0 },
+    orbit: { bytes: 932198, frames: 239, seam: 0 },
   } as Record<string, { bytes: number; frames: number; seam: number }>;
   for (const [id, want] of Object.entries(expected)) {
     const entry = data.entries.find((e: any) => e.id === id);
@@ -49,7 +49,7 @@ test("v0.79.0 rain clip is re-recorded with the current source and the clip chec
   }
   const rainEntry = data.entries.find((e: any) => e.id === "rain");
   assert.ok(Math.abs(rainEntry.webm.seam.diffFraction - 0) < 0.001, "rain seam is 0.00%");
-  assert.equal(rainEntry.gif.bytes, 1902440, "rain GIF shrinks from 2,093,257 to 1,902,440 bytes");
+  assert.equal(rainEntry.gif.bytes, 1870730, "rain GIF is 1,870,730 bytes");
 
   const src = read("scripts/studio_gallery_data.mjs");
   assert.ok(src.includes("export const SEAM_LIMIT = 0.02;"), "gallery data exports the 2% seam limit");
@@ -67,7 +67,7 @@ test("v0.79.0 rain clip is re-recorded with the current source and the clip chec
       copyFileSync(join(root, "docs", "demos", f), join(tmp, "docs", "demos", f));
     for (const id of ["sunset", "rain", "ember", "orbit"]) {
       for (const f of [`studio-${id}-1440.png`, `studio-${id}-loop.gif`]) symlinkSync(join(root, "docs", "assets", f), join(tmp, "docs", "assets", f));
-      copyFileSync(join(root, "docs", "assets", `studio-${id}-loop.webm`), join(tmp, "docs", "assets", `studio-${id}-loop.webm`));
+      for (const ext of ["webm", "mp4"]) copyFileSync(join(root, "docs", "assets", `studio-${id}-loop.${ext}`), join(tmp, "docs", "assets", `studio-${id}-loop.${ext}`));
     }
     for (const f of ["studio-gallery-data.js", "studio-gallery.html", "studio.html", "index.html", "built.html"])
       copyFileSync(join(root, "docs", f), join(tmp, "docs", f));
@@ -115,7 +115,7 @@ test("v0.79.0 rain clip is re-recorded with the current source and the clip chec
   }
 });
 
-test("v0.79.0 adaptive GIF palettes use per-frame median cut with global fallback and keep the smaller file per scene", () => {
+test("v0.80.0 adaptive GIF palettes use per-frame median cut with global fallback and keep the smaller file per scene", () => {
   const html = read("docs/studio.html");
   for (const needle of [
     "function medianCutFramePalette",
@@ -145,7 +145,7 @@ test("v0.79.0 adaptive GIF palettes use per-frame median cut with global fallbac
   ])
     assert.ok(harness.includes(needle), "webgl-check has adaptive GIF check: " + needle);
   // Measured browser encoder results, reported before/after for all four scenes.
-  const fixed: Record<string, number> = { sunset: 949059, rain: 1902440, ember: 691538, orbit: 572586 };
+  const fixed: Record<string, number> = { sunset: 935460, rain: 1870730, ember: 682355, orbit: 567654 };
   const adaptive: Record<string, number> = { sunset: 1649872, rain: 3042936, ember: 1193096, orbit: 934055 };
   for (const id of Object.keys(fixed)) {
     assert.ok(adaptive[id] > fixed[id], id + " adaptive palette is larger than the fixed global fallback");
@@ -164,7 +164,7 @@ test("v0.79.0 adaptive GIF palettes use per-frame median cut with global fallbac
   assert.ok(gallery().palette.adaptive.includes("median cut"));
 });
 
-test("v0.79.0 source panel reads the real committed .vel files read-only with line numbers, highlighting, Copy and playground run link", () => {
+test("v0.80.0 source panel reads the real committed .vel files read-only with line numbers, highlighting, Copy and playground run link", () => {
   const html = read("docs/studio.html");
   for (const needle of [
     "id=\"st-source-panel\"",
@@ -188,7 +188,7 @@ test("v0.79.0 source panel reads the real committed .vel files read-only with li
     assert.ok(html.includes(needle), "studio.html source panel has " + needle);
   assert.ok(!html.includes("fn loop_fade("), "studio.html never pastes the scene source into the page");
   assert.ok(!/<textarea[^>]*id="st-source-code"/.test(html) && !/contenteditable/i.test(html), "source panel has no editable field");
-  for (const [vel, lines] of [["studio.vel", 820], ["studio_rain.vel", 803], ["studio_ember.vel", 808], ["studio_orbit.vel", 807]] as Array<[string, number]>) {
+  for (const [vel, lines] of [["studio.vel", 835], ["studio_rain.vel", 818], ["studio_ember.vel", 823], ["studio_orbit.vel", 822]] as Array<[string, number]>) {
     const source = read("demos/" + vel);
     assert.equal(read("docs/demos/" + vel), source, vel + " served copy matches the committed source");
     assert.equal(source.replace(/\r\n/g, "\n").replace(/\n+$/, "").split("\n").length, lines, vel + " line count");
@@ -211,33 +211,33 @@ test("v0.79.0 source panel reads the real committed .vel files read-only with li
     assert.ok(harness.includes(needle), "harness compares the rendered panel with the committed file: " + needle);
 });
 
-test("v0.79.0 fourth scene slow orbit has its own source and wasm and commits real WebM, GIF and stills", () => {
+test("v0.80.0 fourth scene slow orbit has its own source and wasm and commits real WebM, GIF and stills", () => {
   const orbit = read("demos/studio_orbit.vel");
   assert.equal(read("docs/demos/studio_orbit.vel"), orbit, "orbit source copy matches");
-  assert.equal(orbit.replace(/\n+$/, "").split("\n").length, 807);
-  assert.equal(Buffer.byteLength(orbit), 30827);
+  assert.equal(orbit.replace(/\n+$/, "").split("\n").length, 822);
+  assert.ok(Buffer.byteLength(orbit) > 30827 && Buffer.byteLength(orbit) < 34000, "orbit source grew with the recorder config calls");
   assert.ok(orbit.includes("Slow orbit") && orbit.includes("orbit_ang = tc * 0.785398 + blend_f * 1.10"));
   assert.ok(orbit.includes("web::record_stop(c, \"studio-orbit-loop.webm\")") && orbit.includes("let capacity = 2400") && orbit.includes("let floor_count = 1440"));
-  assert.equal(statSync(join(root, "docs/demos/studio_orbit.wasm")).size, 112441);
+  assert.equal(statSync(join(root, "docs/demos/studio_orbit.wasm")).size, 113341);
   assert.ok(!read("demos/studio.vel").includes("Slow orbit") && !read("demos/studio_rain.vel").includes("Slow orbit") && !read("demos/studio_ember.vel").includes("Slow orbit"), "orbit is a separate scene");
   const entry = gallery().entries.find((e: any) => e.id === "orbit");
   assert.ok(entry, "orbit gallery entry exists");
   assert.equal(entry.name, "Slow orbit");
   assert.equal(entry.source.path, "demos/studio_orbit.vel");
-  assert.equal(entry.source.lines, 807);
+  assert.equal(entry.source.lines, 822);
   assert.equal(entry.wasm.path, "docs/demos/studio_orbit.wasm");
-  assert.equal(entry.wasm.bytes, 112441);
-  assert.equal(entry.webm.bytes, 814360);
-  assert.equal(entry.webm.frames, 238);
+  assert.equal(entry.wasm.bytes, 113341);
+  assert.equal(entry.webm.bytes, 932198);
+  assert.equal(entry.webm.frames, 239);
   assert.equal(entry.webm.codec, "V_VP9");
-  assert.equal(entry.webm.width, 615);
+  assert.equal(entry.webm.width, 610);
   assert.equal(entry.webm.height, 380);
   assert.ok(entry.webm.durationSeconds > 7.9 && entry.webm.durationSeconds < 8.05);
   assert.equal(entry.webm.seam.diffFraction, 0);
-  assert.equal(entry.gif.bytes, 572586);
+  assert.equal(entry.gif.bytes, 567654);
   assert.equal(entry.gif.frames, 100);
   assert.equal(entry.gif.width, 320);
-  assert.equal(entry.gif.height, 198);
+  assert.equal(entry.gif.height, 199);
   assert.equal(entry.gif.paletteMode, "global");
   for (const still of ["docs/assets/studio-orbit-1440.png", "docs/assets/studio-orbit-390.png"])
     assert.ok(existsSync(join(root, still)) && statSync(join(root, still)).size > 20000, still + " exists and has real pixels");
@@ -251,7 +251,7 @@ test("v0.79.0 fourth scene slow orbit has its own source and wasm and commits re
     assert.ok(site.includes(needle), "check_site covers " + needle);
 });
 
-test("v0.79.0 spec, decisions, docs, built data and version are wired", () => {
+test("v0.80.0 spec, decisions, docs, built data and version are wired", () => {
   const spec44 = read("docs/spec/44-running-fixed-point-and-tide.md");
   assert.equal(spec44, read("docs/docs/spec/44-running-fixed-point-and-tide.md"), "spec 44 mirror matches");
   for (const needle of [
@@ -259,6 +259,10 @@ test("v0.79.0 spec, decisions, docs, built data and version are wired", () => {
     "1,663,491 bytes",
     "1,902,440 bytes",
     "814,360 bytes",
+    "44.14 v0.80.0 studio with sound and MP4",
+    "211 checks",
+    "1,186,296",
+    "1,757,444",
     "1,649,872",
     "3,042,936",
     "1,193,096",
@@ -277,21 +281,21 @@ test("v0.79.0 spec, decisions, docs, built data and version are wired", () => {
   const decisions = read("DECISIONS.md");
   for (const id of ["D-0166:", "D-0167:", "D-0168:", "D-0169:"]) assert.ok(decisions.includes("## " + id), "DECISIONS has " + id);
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.79.0] - 2026-12-24") && changelog.includes("1,663,491") && changelog.includes("3,042,936") && changelog.includes("1,649,872"));
+  assert.ok(changelog.includes("## [0.80.0] - 2026-12-25") && changelog.includes("1,663,491") && changelog.includes("3,042,936") && changelog.includes("1,649,872"));
   assert.ok(read("README.md").startsWith("# Velith") || read("README.md").includes("# Velith"));
-  assert.ok(read("README.md").includes("## What works today (v0.79.0)") && read("README.md").includes("Scenes as code you can change v0.79.0"));
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.79.0)") && read("PROGRESS.md").includes("v0.79.0 is \"scenes as code you can change\""));
+  assert.ok(read("README.md").includes("## What works today (v0.80.0)") && read("README.md").includes("Scenes as code you can change v0.79.0"));
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.80.0)") && read("PROGRESS.md").includes("v0.79.0 is \"scenes as code you can change\""));
   assert.ok(read("TASKS.md").includes("## Release v0.79.0 Scenes as code you can change"));
   assert.ok(read("scripts/doc_counts.mjs").includes("EXPECTED_NODE_TESTS = 446"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.79.0"') && built.includes('"entryCount": 34'), "built data is 0.79.0 with 34 entries");
-  assert.ok(built.includes("four real Velith scenes") && built.includes("median-cut adaptive palettes") && built.includes("read-only highlighted scene source panel"), "built data studio entry describes v0.79.0");
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.79.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.79.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.79.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.79.0") && read("scripts/install.ps1").includes("0.79.0"));
-  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.79.0"));
+  assert.ok(built.includes('"version": "0.80.0"') && built.includes('"entryCount": 34'), "built data is 0.80.0 with 34 entries");
+  assert.ok(built.includes("four real Velith scenes") && built.includes("median-cut adaptive palettes") && built.includes("read-only highlighted scene source panel"), "built data studio entry describes v0.80.0");
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.80.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.80.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.80.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.80.0") && read("scripts/install.ps1").includes("0.80.0"));
+  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.80.0"));
   for (const page of ["docs/studio.html", "docs/start.html", "docs/studio-gallery.html"])
-    assert.ok(read(page).includes("0.79.0"), page + " is at 0.79.0");
-  assert.ok(gallery().version === "0.79.0" && gallery().entryCount === 4, "studio gallery renders generated 0.79.0 data with four scenes");
+    assert.ok(read(page).includes("0.80.0"), page + " is at 0.80.0");
+  assert.ok(gallery().version === "0.80.0" && gallery().entryCount === 4, "studio gallery renders generated 0.80.0 data with four scenes");
 });

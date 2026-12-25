@@ -815,6 +815,14 @@ a:not([class]):hover{color:var(--fgColor-accent)}
   .st-progress{flex:1 1 100%; width:100%}
 }
 
+.st-format-row{border-top:1px solid var(--borderColor-default)}
+.st-format-row label{font:500 10px/1.2 var(--fontStack-monospace); letter-spacing:.08em; text-transform:uppercase; color:var(--fgColor-muted)}
+.st-select-inline{width:auto; flex:1 1 220px; min-width:0; max-width:100%}
+@media (max-width:520px){
+  .st-format-row label{flex:0 0 100%}
+  .st-select-inline{flex:1 1 100%; width:100%}
+}
+
 /* v0.78: studio GIF export row, share pack cards and generated studio gallery. */
 .st-gif-row{border-top:1px solid var(--borderColor-default)}
 .st-gif-row .app-meta{min-width:0; overflow-wrap:anywhere}

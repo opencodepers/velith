@@ -90,16 +90,16 @@ test("v0.47 CSRF, escaping, lifecycle, shared sessions and release wiring", () =
     "WebAuthn/passkeys",
     "Moderation and admin",
     "205 checks",
-    "v0.79.0",
+    "v0.80.0",
   ]) {
     assert.ok(authPage.includes(needle), `docs/auth.html contains ${needle}`);
   }
   const chatHtml = read("docs/chat.html");
-  for (const needle of ["v0.79.0", "sessions.json", "/account", "CSRF", "same generic page"]) {
+  for (const needle of ["v0.80.0", "sessions.json", "/account", "CSRF", "same generic page"]) {
     assert.ok(chatHtml.includes(needle), `docs/chat.html contains ${needle}`);
   }
   const deploy = read("docs/deploy.html");
-  for (const needle of ["v0.79.0", "sessions.json", "205 checks", "43 checks", "No multi-host clustering"]) {
+  for (const needle of ["v0.80.0", "sessions.json", "205 checks", "43 checks", "No multi-host clustering"]) {
     assert.ok(deploy.includes(needle), `docs/deploy.html contains ${needle}`);
   }
   const spec = read("docs/spec/23-auth.md");
@@ -121,12 +121,12 @@ test("v0.47 CSRF, escaping, lifecycle, shared sessions and release wiring", () =
 
   // Tests and wiring.
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.79.0");
+  assert.equal(pkg.version, "0.80.0");
   assert.equal(pkg.scripts["test:auth"], "node ../scripts/test_auth.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.79.0"'), "driver VERSION is 0.48.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.79.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.79.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.79.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.80.0"'), "driver VERSION is 0.48.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.80.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.80.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.80.0"));
   const authTest = read("scripts/test_auth.mjs");
   for (const needle of [
     "csrf rejected on",
@@ -143,13 +143,13 @@ test("v0.47 CSRF, escaping, lifecycle, shared sessions and release wiring", () =
   // History.
   assert.ok(read("CHANGELOG.md").includes("## [0.48.0] - 2026-12-22"), "CHANGELOG has 0.48.0");
   assert.ok(read("CHANGELOG.md").includes("## [0.46.0] - 2026-12-22"), "CHANGELOG keeps 0.46.0");
-  assert.ok(read("README.md").includes("v0.79.0"), "README is v0.48.0");
+  assert.ok(read("README.md").includes("v0.80.0"), "README is v0.48.0");
   assert.ok(read("TASKS.md").includes("v0.47.0 safer accounts"), "TASKS records v0.47 work");
   assert.ok(read("TASKS.md").includes("Release v0.48.0"), "TASKS records Release v0.48.0");
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.79.0)"), "PROGRESS is v0.48.0");
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.80.0)"), "PROGRESS is v0.48.0");
   assert.ok(read("PROGRESS.md").includes("v0.47.0: safer accounts"), "PROGRESS records v0.47 work");
   assert.ok(read("DECISIONS.md").includes("## D-0071:"), "DECISIONS records D-0071");
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.79.0"), "built-data version is 0.48.0");
-  assert.ok(read("docs/start.html").includes("v0.79.0"), "start page is v0.48.0");
+  assert.ok(builtData.includes("0.80.0"), "built-data version is 0.48.0");
+  assert.ok(read("docs/start.html").includes("v0.80.0"), "start page is v0.48.0");
 });

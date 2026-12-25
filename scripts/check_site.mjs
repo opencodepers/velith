@@ -217,7 +217,7 @@ const VENDOR_FILES = [
   "LICENSE.primer-primitives", "LICENSE.primer-css", "LICENSE.primer-view-components", "octicons/LICENSE", "README.md",
 ];
 const VENDOR_VERSIONS = { primitives: "11.10.1", css: "22.3.5", viewComponents: "0.54.0", octicons: "19.44.0" };
-const SITE_RELEASE = "0.79.0";
+const SITE_RELEASE = "0.80.0";
 const HOME_PALETTE = ["#08090B", "#17191E", "#292D34", "#B9BEC8", "#F1F3F7", "#FF5C9A"];
 const ALLOWED_SITE_HEX = new Set([
   ...HOME_PALETTE, "#E9E6DE",
@@ -617,13 +617,25 @@ ok(/<canvas id="studio-canvas"/.test(studioHtml), "docs/studio.html", "studio ca
 ok(/SCENES\s*=\s*\{/.test(studioHtml) && /demos\/studio\.wasm/.test(studioHtml) && /demos\/studio_rain\.wasm/.test(studioHtml) && /demos\/studio_ember\.wasm/.test(studioHtml) && /demos\/studio_orbit\.wasm/.test(studioHtml) && /Velith\.instantiate\(/.test(studioHtml), "docs/studio.html", "studio page does not load and run all four scene wasm files");
 ok(/\.dispose\(\)/.test(studioHtml) && /data-recording/.test(studioHtml), "docs/studio.html", "studio scene switching does not dispose the old program or lock recording");
 ok(/data-proof-block="studio"/.test(studioHtml) && /<script src="proof-data\.js"><\/script>/.test(studioHtml) && /<script src="proof-render\.js"><\/script>/.test(studioHtml), "docs/studio.html", "studio proof block not wired to generated proof data");
-for (const id of ["st-play", "st-speed", "st-reset", "st-scrub", "st-colour", "st-glow", "st-count", "st-cam-a", "st-cam-b", "st-copy", "st-open", "st-proof-live", "st-scene", "st-record", "st-rec-progress", "st-rec-status", "st-rec-size", "st-gif", "st-gif-status", "st-gif-size", "st-pack-grid", "st-source-panel", "st-source-code", "st-source-path", "st-source-meta"]) {
+for (const id of ["st-play", "st-speed", "st-reset", "st-scrub", "st-colour", "st-glow", "st-count", "st-cam-a", "st-cam-b", "st-copy", "st-open", "st-proof-live", "st-scene", "st-record", "st-rec-progress", "st-rec-status", "st-rec-size", "st-format", "st-audio", "st-gif", "st-gif-status", "st-gif-size", "st-pack-grid", "st-source-panel", "st-source-code", "st-source-path", "st-source-meta"]) {
   ok(studioHtml.includes(`id="${id}"`), "docs/studio.html", `missing studio control ${id}`);
 }
 for (const scene of ["sunset", "rain", "ember", "orbit"]) {
   ok(studioHtml.includes(`<option value="${scene}">`), "docs/studio.html", `missing studio scene option ${scene}`);
 }
 ok(/captureStream\(0\)/.test(studioHtml) && /MediaRecorder/.test(studioHtml) && /requestFrame\(\)/.test(studioHtml), "docs/studio.html", "studio page does not describe the real recording path");
+ok(/id="st-format"[\s\S]*?<option value="webm" selected>[\s\S]*?<option value="mp4">/.test(studioHtml) && /id="st-audio"[\s\S]*?<option value="on" selected>[\s\S]*?<option value="off">/.test(studioHtml), "docs/studio.html", "studio format and sound selectors are missing or do not default to WebM with sound on");
+ok(/<script src="studio-sound\.js"><\/script>/.test(studioHtml), "docs/studio.html", "studio page does not load studio-sound.js for the scene soundtrack");
+const studioVelJs = fs.readFileSync(path.join("demos", "velith.js"), "utf8");
+ok(/web_record_config: function/.test(studioVelJs) && /web_record_audio: function/.test(studioVelJs) && /web_record_name: function/.test(studioVelJs), "demos/velith.js", "recording host is missing record_config, record_audio or record_name");
+ok(/VelithStudioSound/.test(studioVelJs) && /createMediaStreamDestination/.test(studioVelJs) && /video\/mp4/.test(studioVelJs), "demos/velith.js", "recording host does not wire the Web Audio soundtrack or MP4 recording");
+ok(fs.readFileSync(path.join("demos", "velith.js"), "utf8") === fs.readFileSync(path.join(docs, "velith.js"), "utf8"), "docs/velith.js", "docs/velith.js differs from demos/velith.js");
+ok(existsSyncSafe(path.join(docs, "studio-sound.js")) && /FADE_END_SECONDS = 7\.80/.test(fs.readFileSync(path.join(docs, "studio-sound.js"), "utf8")), "docs/studio-sound.js", "studio soundtrack module is missing or has the wrong fade end");
+for (const [velPath, sceneId] of [["demos/studio.vel", "sunset"], ["demos/studio_rain.vel", "rain"], ["demos/studio_ember.vel", "ember"], ["demos/studio_orbit.vel", "orbit"]]) {
+  const src = fs.readFileSync(velPath, "utf8");
+  ok(src.includes(`web::record_config(c, fmt, "${sceneId}", aud)`) && src.includes("web::record_name(c)") && src.includes("web::record_audio(c)"), velPath, `studio scene ${sceneId} does not configure format, soundtrack, real file name and audio report`);
+  ok(src.includes("(7.80 - t) / 0.45") || src.includes("(7.10 - t) / 0.45"), velPath, `studio scene ${sceneId} loop fade does not end before the 7.9 s seam probe`);
+}
 ok(/GIF89a/.test(studioHtml) && /NETSCAPE2\.0/.test(studioHtml) && /function lzwEncodeGif/.test(studioHtml) && /function encodeGif/.test(studioHtml) && /downloadBytes\(gif, filename, "image\/gif"\)/.test(studioHtml), "docs/studio.html", "studio page is missing the in-page GIF89a LZW encoder and GIF download");
 ok(/function medianCutFramePalette/.test(studioHtml) && /function encodeGifBoth/.test(studioHtml) && /encodeGifMode\(frames, w, h, delayCs, true/.test(studioHtml) && /0x87/.test(studioHtml) && /global fallback/.test(studioHtml), "docs/studio.html", "studio page is missing the per-frame adaptive GIF palette with global fallback");
 ok(/Velith\.highlightVelith/.test(studioHtml) && /function renderSourcePanel/.test(studioHtml) && /function loadSource\(\)/.test(studioHtml) && /fetch\(path\)/.test(studioHtml) && /st-src-num/.test(studioHtml) && /Edit in the playground/.test(studioHtml), "docs/studio.html", "studio source panel is missing read-only highlighted line-numbered source loading or playground edit link");
@@ -649,7 +661,7 @@ for (const width of [1440, 390]) {
   }
 }
 for (const scene of ["sunset", "rain", "ember", "orbit"]) {
-  for (const [ext, minBytes, kind] of [["webm", 50000, "WebM clip"], ["gif", 15000, "GIF clip"]]) {
+  for (const [ext, minBytes, kind] of [["webm", 50000, "WebM clip"], ["mp4", 50000, "MP4 clip"], ["gif", 15000, "GIF clip"]]) {
     const rel = `docs/assets/studio-${scene}-loop.${ext}`;
     const full = path.join(docs, "assets", `studio-${scene}-loop.${ext}`);
     ok(existsSyncSafe(full), rel, `committed studio ${scene} ${kind} missing`);
@@ -659,6 +671,11 @@ for (const scene of ["sunset", "rain", "ember", "orbit"]) {
     } catch (e) {
       ok(false, rel, `committed studio ${scene} ${kind} cannot be read`);
     }
+  }
+  const mp4Path = path.join(docs, "assets", `studio-${scene}-loop.mp4`);
+  if (existsSyncSafe(mp4Path)) {
+    const head = fs.readFileSync(mp4Path).subarray(4, 8).toString("latin1");
+    ok(head === "ftyp", `docs/assets/studio-${scene}-loop.mp4`, `committed studio ${scene} MP4 has no ftyp box; got ${head}`);
   }
   const gifRel = `docs/assets/studio-${scene}-loop.gif`;
   try {
@@ -684,7 +701,7 @@ ok(existsSyncSafe(path.join(docs, "studio-gallery.html")), galleryRel, "studio g
 if (existsSyncSafe(path.join(docs, "studio-gallery.html"))) {
   const galleryHtml = fs.readFileSync(path.join(docs, "studio-gallery.html"), "utf8");
   ok(/<script src="studio-gallery-data\.js"><\/script>/.test(galleryHtml) && /id="studio-gallery-grid"/.test(galleryHtml) && /download/.test(galleryHtml), galleryRel, "studio gallery page is not wired to generated data and download buttons");
-  for (const needle of ["Download WebM", "Download GIF", "still frame", "Scene source file", "Wasm size", "WebM clip", "GIF clip", "What it proves", "No audio", "No MP4", "no server-side encoding"]) {
+  for (const needle of ["Download WebM", "Download MP4", "Download GIF", "still frame", "Scene source file", "Wasm size", "WebM clip", "MP4 clip", "GIF clip", "What it proves", "Opus", "not H.264 or AAC", "No server-side encoding", "always silent"]) {
     ok(galleryHtml.includes(needle), galleryRel, `studio gallery page is missing honest text or fact: ${needle}`);
   }
   for (const id of ["sunset", "rain", "ember", "orbit"]) ok(galleryHtml.includes(`href="#${id}"`), galleryRel, `studio gallery rail has no anchor for ${id}`);
@@ -1193,9 +1210,9 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// v0.79.0 is the current compiler and docs release; v0.78.2 is the latest site release.
-ok(SITE_RELEASE === "0.79.0", "scripts/check_site.mjs", "site release constant is not 0.79.0");
-ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.79.0", "compiler/package.json", "compiler version must be 0.79.0 for this release");
+// v0.80.0 is the current compiler and docs release; v0.78.2 is the latest site release.
+ok(SITE_RELEASE === "0.80.0", "scripts/check_site.mjs", "site release constant is not 0.80.0");
+ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.80.0", "compiler/package.json", "compiler version must be 0.80.0 for this release");
 for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
   ok(text.includes("v0.78.1") || text.includes("0.78.1"), rel, "release notes, spec or docs do not mention site release 0.78.1");

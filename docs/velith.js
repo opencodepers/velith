@@ -322,6 +322,15 @@
     var GIF_WIDTH = 320;
     var GIF_FRAME_COUNT = 100;
     var GIF_LAST_WEBM_FRAME = 239;
+    // v0.80 recording format (webm or mp4) and soundtrack choice per canvas.
+    var recordConfigs = new Map();
+    function recordAudioStop(rec) {
+      if (!rec) return;
+      try { if (rec.audioSrc) { rec.audioSrc.stop(); rec.audioSrc.disconnect(); } } catch (e) {}
+      rec.audioSrc = null;
+      try { if (rec.audioCtx && rec.audioCtx.state !== "closed" && typeof rec.audioCtx.close === "function") rec.audioCtx.close(); } catch (e) {}
+      rec.audioCtx = null;
+    }
     function captureGifFrame(rec) {
       if (!rec || !rec.gifEnabled || !rec.el || rec.gifFrames.length >= GIF_FRAME_COUNT) return;
       try {
@@ -354,13 +363,14 @@
           rec.error = "This browser cannot create a download for the recorded file.";
           return;
         }
-        var blob = new Blob(rec.chunks, { type: rec.mime || "video/webm" });
+        var fallbackMime = rec.format === "mp4" ? "video/mp4" : "video/webm";
+        var blob = new Blob(rec.chunks, { type: rec.mime || fallbackMime });
         rec.bytes = blob.size;
         var url = URL.createObjectURL(blob);
         rec.url = url;
         var a = doc.createElement("a");
         a.href = url;
-        a.download = rec.name || "studio-loop.webm";
+        a.download = rec.name || (rec.format === "mp4" ? "studio-loop.mp4" : "studio-loop.webm");
         a.style.display = "none";
         if (doc.body && doc.body.appendChild) doc.body.appendChild(a);
         if (typeof a.click === "function") a.click();
@@ -1334,6 +1344,16 @@
       web_frame_count: function () {
         return BigInt(frameCount);
       },
+      web_record_config: function (nodeHandle, formatPtr, scenePtr, audioPtr) {
+        var key = Number(nodeHandle);
+        var fmt = (readString(formatPtr) || "webm").toLowerCase();
+        var aud = (readString(audioPtr) || "").toLowerCase();
+        recordConfigs.set(key, {
+          format: fmt === "mp4" ? "mp4" : "webm",
+          soundScene: readString(scenePtr) || "",
+          soundOn: aud === "" || aud === "on" || aud === "1" || aud === "true" || aud === "yes"
+        });
+      },
       web_record_start: function (nodeHandle) {
         var el = nodeFor(nodeHandle);
         var key = Number(nodeHandle);
@@ -1345,11 +1365,14 @@
               old.recorder.ondataavailable = null;
               old.recorder.stop();
             }
+            recordAudioStop(old);
             if (old.stream && old.stream.getTracks) old.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
           } catch (e) {}
         }
-        var rec = { state: 0, error: "", chunks: [], bytes: 0, mime: "", stream: null, track: null, recorder: null, name: "studio-loop.webm", url: "",
-          el: el, frameIndex: 0, gifEnabled: true, gifFrames: [], gifWidth: GIF_WIDTH, gifHeight: 0, gifCanvas: null, gifCtx: null, gifError: "" };
+        var cfg = recordConfigs.get(key) || { format: "webm", soundScene: "", soundOn: false };
+        var rec = { state: 0, error: "", chunks: [], bytes: 0, mime: "", stream: null, track: null, recorder: null, name: cfg.format === "mp4" ? "studio-loop.mp4" : "studio-loop.webm", url: "",
+          el: el, frameIndex: 0, gifEnabled: true, gifFrames: [], gifWidth: GIF_WIDTH, gifHeight: 0, gifCanvas: null, gifCtx: null, gifError: "",
+          format: cfg.format, soundScene: cfg.soundScene, soundOn: cfg.soundOn, audio: false, audioCtx: null, audioSrc: null, audioStarted: false };
         recordings.set(key, rec);
         if (!el || typeof el.captureStream !== "function") {
           rec.state = 4;
@@ -1362,14 +1385,17 @@
           rec.error = "This browser cannot record video (MediaRecorder is not available).";
           return 0n;
         }
+        var wantsMp4 = cfg.format === "mp4";
         var mime = "";
-        var candidates = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+        var candidates = wantsMp4
+          ? ["video/mp4;codecs=vp9,opus", "video/mp4"]
+          : ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp9", "video/webm;codecs=vp8,opus", "video/webm;codecs=vp8", "video/webm"];
         for (var ci = 0; ci < candidates.length; ci++) {
           if (typeof MR.isTypeSupported === "function" && MR.isTypeSupported(candidates[ci])) { mime = candidates[ci]; break; }
         }
         if (!mime && typeof MR.isTypeSupported === "function") {
           rec.state = 4;
-          rec.error = "This browser cannot record WebM video.";
+          rec.error = "This browser cannot record " + (wantsMp4 ? "MP4" : "WebM") + " video.";
           return 0n;
         }
         try {
@@ -1386,12 +1412,43 @@
           return 0n;
         }
         try {
+          if (rec.soundOn && rec.soundScene) {
+            var AC = typeof AudioContext !== "undefined" ? AudioContext : (typeof webkitAudioContext !== "undefined" ? webkitAudioContext : null);
+            var Snd = typeof VelithStudioSound !== "undefined" ? VelithStudioSound : null;
+            if (AC && Snd && typeof Snd.render === "function") {
+              rec.audioCtx = new AC();
+              if (rec.audioCtx.state === "suspended" && typeof rec.audioCtx.resume === "function") {
+                rec.audioCtx.resume().catch(function () {});
+              }
+              var sr = rec.audioCtx.sampleRate || Snd.SAMPLE_RATE;
+              var sound = Snd.render(rec.soundScene, { sampleRate: sr });
+              var buf = rec.audioCtx.createBuffer(2, sound.frames, sr);
+              buf.getChannelData(0).set(sound.left);
+              buf.getChannelData(1).set(sound.right);
+              var dest = rec.audioCtx.createMediaStreamDestination();
+              var src = rec.audioCtx.createBufferSource();
+              src.buffer = buf;
+              src.connect(dest);
+              var ats = dest.stream.getAudioTracks ? dest.stream.getAudioTracks() : [];
+              if (ats.length > 0 && typeof rec.stream.addTrack === "function") {
+                rec.stream.addTrack(ats[0]);
+                rec.audio = true;
+                rec.audioSrc = src;
+              }
+              if (!rec.audio) recordAudioStop(rec);
+            }
+          }
+        } catch (e) {
+          rec.audio = false;
+          recordAudioStop(rec);
+        }
+        try {
           var w = Number(el.width) || 0;
           var h = Number(el.height) || 0;
           var bitrate = Math.max(1200000, Math.min(4000000, Math.round(w * h * 30 * 0.10)));
           var options = mime ? { mimeType: mime, videoBitsPerSecond: bitrate } : { videoBitsPerSecond: bitrate };
           rec.recorder = new MR(rec.stream, options);
-          rec.mime = rec.recorder.mimeType || mime || "video/webm";
+          rec.mime = rec.recorder.mimeType || mime || (wantsMp4 ? "video/mp4" : "video/webm");
           rec.recorder.ondataavailable = function (e) {
             if (e.data && e.data.size) {
               rec.chunks.push(e.data);
@@ -1401,17 +1458,20 @@
           rec.recorder.onerror = function (e) {
             rec.state = 4;
             rec.error = "MediaRecorder error: " + (e && e.error ? (e.error.message || e.error.name) : "unknown");
+            recordAudioStop(rec);
           };
           rec.recorder.onstop = function () {
             rec.state = 3;
+            recordAudioStop(rec);
             recordDownload(rec);
           };
-          rec.recorder.start(250);
+          rec.recorderStarted = false;
           rec.state = 1;
           return 1n;
         } catch (e) {
           rec.state = 4;
           rec.error = "Could not start recording: " + (e && e.message ? e.message : String(e));
+          recordAudioStop(rec);
           return 0n;
         }
       },
@@ -1419,6 +1479,17 @@
         var rec = recordings.get(Number(nodeHandle));
         if (!rec || rec.state !== 1 || !rec.track) return 0n;
         try {
+          // The MediaRecorder starts with the first requested frame, so the
+          // media timeline and the soundtrack begin together at frame 0
+          // instead of after the audio setup work inside record_start.
+          if (!rec.recorderStarted) {
+            rec.recorderStarted = true;
+            rec.recorder.start(250);
+            if (rec.audioSrc && !rec.audioStarted) {
+              rec.audioStarted = true;
+              try { rec.audioSrc.start(); } catch (e) {}
+            }
+          }
           if (rec.gifFrames.length < GIF_FRAME_COUNT) {
             var nextGifFrame = Math.round(rec.gifFrames.length * GIF_LAST_WEBM_FRAME / (GIF_FRAME_COUNT - 1));
             if (rec.frameIndex === nextGifFrame) captureGifFrame(rec);
@@ -1435,7 +1506,9 @@
       web_record_stop: function (nodeHandle, namePtr) {
         var rec = recordings.get(Number(nodeHandle));
         if (!rec) return;
-        rec.name = readString(namePtr) || "studio-loop.webm";
+        var raw = readString(namePtr) || "studio-loop";
+        var base = String(raw).replace(/\.(webm|mp4)$/i, "");
+        rec.name = base + (/mp4/i.test(rec.mime || "") || rec.format === "mp4" ? ".mp4" : ".webm");
         if (rec.state !== 1) return;
         rec.state = 2;
         try {
@@ -1456,6 +1529,14 @@
       web_record_error: function (nodeHandle) {
         var rec = recordings.get(Number(nodeHandle));
         return writeString(rec ? rec.error : "");
+      },
+      web_record_name: function (nodeHandle) {
+        var rec = recordings.get(Number(nodeHandle));
+        return writeString(rec ? rec.name : "");
+      },
+      web_record_audio: function (nodeHandle) {
+        var rec = recordings.get(Number(nodeHandle));
+        return BigInt(rec && rec.audio ? 1 : 0);
       },
       // WebGL 1 3D drawing (v0.67). Enum numbers are the standard WebGL values.
       web_gl_context: function (nodeHandle) {
@@ -2212,7 +2293,8 @@
         }
         if (!rec) recordings.forEach(function (r) { if (!rec) rec = r; });
         if (!rec) return null;
-        var base = String(rec.name || "studio-loop.webm").replace(/\.webm$/i, "");
+        var fileName = rec.name || "studio-loop.webm";
+        var base = String(fileName).replace(/\.(webm|mp4)$/i, "");
         return {
           width: rec.gifWidth || GIF_WIDTH,
           height: rec.gifHeight || 0,
@@ -2222,7 +2304,10 @@
           fps: 12.5,
           totalRecordedFrames: rec.frameIndex,
           error: rec.gifError || "",
-          baseName: base
+          baseName: base,
+          fileName: fileName,
+          format: /\.mp4$/i.test(fileName) ? "mp4" : "webm",
+          audio: !!rec.audio
         };
       },
       dispose: function () {
@@ -2247,11 +2332,13 @@
               rec.recorder.ondataavailable = null;
               rec.recorder.stop();
             }
+            recordAudioStop(rec);
             if (rec.stream && rec.stream.getTracks) rec.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
             if (rec.url && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(rec.url);
           } catch (e) {}
         });
         recordings.clear();
+        recordConfigs.clear();
         websockets.forEach(function (ws) { try { ws.close(); } catch (e) {} });
         websockets.clear();
       },

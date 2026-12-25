@@ -86,13 +86,13 @@ test("v0.56 multi-process chat: shared append-only log, file bus, health, tests,
     assert.ok(cluster.includes(needle), `test_cluster.mjs contains ${needle}`);
   }
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.79.0");
+  assert.equal(pkg.version, "0.80.0");
   assert.equal(pkg.scripts["test:cluster"], "node ../scripts/test_cluster.mjs");
   assert.ok(pkg.scripts.test.includes("test_persist.mjs && node ../scripts/test_cluster.mjs &&"), "npm test includes test_cluster after test_persist");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.79.0"'), "driver VERSION is 0.79.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.79.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.79.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.79.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.80.0"'), "driver VERSION is 0.80.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.80.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.80.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.80.0"));
 
   // Docs: version, multi-process wording, nginx sticky vs non-sticky, and honest limits.
   const chatHtml = read("docs/chat.html");
@@ -105,7 +105,7 @@ test("v0.56 multi-process chat: shared append-only log, file bus, health, tests,
     ["auth", auth],
     ["ws", ws],
   ] as const) {
-    assert.ok(page.includes("v0.79.0"), `${name} page is v0.79.0`);
+    assert.ok(page.includes("v0.80.0"), `${name} page is v0.80.0`);
   }
   for (const needle of ["chat-log.jsonl", "chat-bus/", "bus_lock_healthy", "seq_read", "Sticky sessions"]) {
     assert.ok(chatHtml.includes(needle), `docs/chat.html contains ${needle}`);
@@ -183,17 +183,17 @@ test("v0.56 multi-process chat: shared append-only log, file bus, health, tests,
     assert.ok(decisions.includes(needle), `DECISIONS has ${needle}`);
   }
   const readme = read("README.md");
-  assert.ok(readme.includes("v0.79.0"), "README is v0.79.0");
+  assert.ok(readme.includes("v0.80.0"), "README is v0.80.0");
   assert.ok(readme.includes("Multi-process chat, shared log and file bus (v0.56.0)"), "README lists v0.56 work");
   assert.ok(readme.includes("Honest limits:"), "README states limits");
   const progress = read("PROGRESS.md");
-  assert.ok(progress.includes("Last update: 2026-12-24 (v0.79.0)"), "PROGRESS is v0.79.0");
-  assert.ok(progress.includes("### v0.56.0: Multi-process chat, shared log and file bus"), "PROGRESS lists v0.79.0");
+  assert.ok(progress.includes("Last update: 2026-12-25 (v0.80.0)"), "PROGRESS is v0.80.0");
+  assert.ok(progress.includes("### v0.56.0: Multi-process chat, shared log and file bus"), "PROGRESS lists v0.80.0");
   assert.ok(progress.includes("### v0.55.0:"), "PROGRESS keeps v0.55.0");
   const tasks = read("TASKS.md");
   assert.ok(tasks.includes("v0.56.0 Multi-process chat, shared log and file bus"), "TASKS records v0.56 work");
   assert.ok(tasks.includes("Release v0.56.0"), "TASKS records Release v0.56.0");
   assert.ok(tasks.includes("Release v0.55.0"), "TASKS keeps Release v0.55.0");
-  assert.ok(read("docs/built-data.js").includes("0.79.0"), "built-data is v0.79.0");
+  assert.ok(read("docs/built-data.js").includes("0.80.0"), "built-data is v0.80.0");
   assert.ok(read("docs/built-data.js").includes("chat-log.jsonl"), "built-data describes the chat log");
 });

@@ -2,6 +2,15 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Release v0.80.0 Studio with sound and MP4 (2026-12-25)
+
+- [x] Synthesize a deterministic 8 s stereo 48 kHz scene soundtrack in `docs/studio-sound.js` (sunset, rain, ember, orbit): seeded noise and pad partials, peak normalized to 0.5 (-6 dBFS), seam 0, fade end 7.80 s (rain 7.10 s), Node render 73-127 ms; play it through Web Audio into `createMediaStreamDestination` during recording.
+- [x] Add studio format (`#st-format`: WebM, MP4) and sound (`#st-audio`: on, off) controls, plus `web::record_config`, `web::record_name` and `web::record_audio` in `compiler/src/web.ts`; scenes read the selects, start MediaRecorder on frame 0, report real file name and `Opus soundtrack`, and keep clear error text for browsers without recording; rebuild all four Wasm scenes.
+- [x] Record and commit real MP4 clips with Opus audio next to the WebM clips for all four scenes (MP4 sunset 1,196,600 / rain 1,757,444 / ember 863,976 / orbit 939,457 bytes, brand `isom`, VP9 + Opus; WebM sunset 1,187,850 / rain 1,792,208 / ember 882,733 / orbit 932,198 bytes; GIFs 935,460 / 1,870,730 / 682,355 / 567,654 bytes); parse fragmented MP4 boxes and WebM audio in pure Node, measure loudness with ffmpeg `volumedetect`, require audible stereo 48 kHz Opus in every clip, and raise `check_studio_pack.mjs` to 211 checks.
+- [x] Add the browser phone-width guard `sitePhoneTest` to `tools/webgl-check.mjs` (all 56 docs pages at 390 and 320 px, no horizontal page overflow) and fix the only failing page, `docs/design-system.html`, by wrapping Primer labels on small screens.
+- [x] Update `scripts/check_site.mjs`, `tools/webgl-check.mjs`, gallery page and data, pinned clip facts in older tests, and add `compiler/tests/v080.test.ts`; run the full gate (`npm test` twice, check_site, check_studio_pack, webgl-check, prove/explain, demos) green.
+- [x] Wire docs, spec 44.14 + 42.20 + mirrors, DECISIONS D-0170 to D-0173, built data 34 entries at 0.80.0, version 0.80.0, README, CHANGELOG, PROGRESS; release PR, merge, tag v0.80.0, GitHub release with tar.gz, zip and SHA256SUMS; verify live Pages studio clips, gallery and phone layout with cache-busting.
+
 ## Release v0.79.0 Scenes as code you can change (2026-12-24)
 
 - [x] Re-record the rain clip with the current source (`demos/studio_rain.vel`, fade ends 7.25 s): `docs/assets/studio-rain-loop.webm` 1,663,491 bytes, VP9, 615x380, 239 frames, 7.94 s, seam 0.00% (was 1,831,181 bytes, 240 frames, 8.00 s, 4.30%); update gallery entry, docs and tests; tighten harness seam check to 2% and make the pack check fail above `SEAM_LIMIT = 0.02`.

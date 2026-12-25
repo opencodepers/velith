@@ -241,15 +241,15 @@ test("v0.73 specs, demo blocks, package wiring and release notes are wired", () 
   const pkg = JSON.parse(read("compiler/package.json"));
   assert.ok(pkg.scripts.prove.includes("animproof.vel") && pkg.scripts.explain.includes("animproof.vel"));
   assert.ok(pkg.scripts["test:proof"].includes("v073.test.ts"));
-  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.79.0"));
+  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.80.0"));
   const decisions = read("DECISIONS.md");
   for (const id of ["D-0143:", "D-0144:", "D-0145:", "D-0146:"]) assert.ok(decisions.includes("## " + id), "DECISIONS has " + id);
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.79.0] - 2026-12-24") && changelog.includes("animproof.vel") && changelog.includes("44 theorems, 360 steps"));
+  assert.ok(changelog.includes("## [0.80.0] - 2026-12-25") && changelog.includes("animproof.vel") && changelog.includes("44 theorems, 360 steps"));
   for (const page of ["README.md", "PROGRESS.md", "TASKS.md"]) {
-    assert.ok(read(page).includes("v0.79.0"), page + " mentions v0.79.0");
+    assert.ok(read(page).includes("v0.80.0"), page + " mentions v0.80.0");
   }
-  assert.ok(read("CHANGELOG.md").includes("## [0.79.0]"), "CHANGELOG has 0.79.0 heading");
+  assert.ok(read("CHANGELOG.md").includes("## [0.80.0]"), "CHANGELOG has 0.80.0 heading");
   const built = read("docs/built-data.js");
-  assert.ok((built.includes('"version": "0.79.0"') || built.includes('"version":"0.79.0"')) && built.includes('"entryCount": 34'), "built data is 0.79.0 with 34 entries");
+  assert.ok((built.includes('"version": "0.80.0"') || built.includes('"version":"0.80.0"')) && built.includes('"entryCount": 34'), "built data is 0.80.0 with 34 entries");
 });
