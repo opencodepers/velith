@@ -143,9 +143,9 @@
             <span class="app-meta">The fixed-step clock, spring motion, Bezier camera path, fixed-point blend weight, latch and packed vertices are computed in Velith every frame. Frame and CPU times come from real clocks, not fixed numbers.</span>
           </div>
           <p id="st-status" class="label app-meta" aria-live="polite">Loading studio.wasm...</p>
-          <p class="app-hint"><b>Share it:</b> open this page on a phone or a desktop. The canvas never shrinks below CSS pixels or the device pixel ratio (615x380 px @ 1x at 1440 px, 326x300 px @ 1x at 390 px). The adaptive budget never falls below 1,440 of 2,400 shards (60%). Every control changes what you see. The scene selector swaps the compiled Velith Wasm program without a page reload; switching is blocked while a recording runs.</p>
-          <p class="app-hint"><b>What the recorder does:</b> it asks the canvas for a stream with <code>canvas.captureStream(0)</code>, draws 240 frames at clock times 0, 1/30, 2/30 ... 239/30 s from the same fixed-step clock, and calls <code>requestFrame()</code> once per frame. MediaRecorder encodes those frames into WebM at the full canvas backing resolution (for example 615x380 at 1440 px @ 1x or 1230x760 at 2x), with no watermark and no browser UI. Progress and file size update from real recorded bytes while it runs. If the browser lacks <code>captureStream</code>, <code>requestFrame</code> or WebM MediaRecorder support, the page shows a clear <code>Cannot record:</code> error and no file is produced. <b>What it does not do:</b> the file has no audio; MediaRecorder timestamps use real time, so a stalling tab can make the clip run longer than 8 s even though the program still captures every fixed-step frame in order; the page does not offer MP4 or server-side encoding; the first and last frames fade to the background so the loop seam is clean, not a hard cut.</p>
-          <p class="app-hint"><b>What the GIF export does:</b> during the 8 s WebM recording, the page copies 100 canvas frames at 320 px wide (height follows the canvas aspect, for example 198 px at 1440 px @ 1x) and clock times from 0 to 7.96 s, then the <b>Export GIF</b> button encodes them in this page with its own GIF89a LZW writer. Each frame gets a per-frame adaptive palette from median cut over that frame's colours (4-bit RGB bins, up to 256 local colours), while a 256-entry global palette using a 216-colour 6x6x6 RGB cube stays in the file as the fallback. The page encodes both ways, compares the real byte sizes, downloads the smaller file for that scene and reports both sizes and whether the adaptive palette or the fixed global fallback won. The file is a real animated <code>.gif</code> download named <code>studio-sunset-loop.gif</code>, <code>studio-rain-loop.gif</code>, <code>studio-ember-loop.gif</code> or <code>studio-orbit-loop.gif</code>: 320 px wide, 100 frames, 8 cs per frame (12.5 fps), infinite loop and no audio. GIF timing is stored in centiseconds, so players show 12.5 fps. If capture or encoding is unavailable, the page shows a clear error and no GIF file. <b>What it does not do:</b> no audio, no MP4, no server-side encoding, and the reported palette trade-off is byte size versus colour accuracy on the frames actually captured.</p>
+          <p class="app-hint"><b>Share it:</b> open this page on a phone or a desktop. The canvas never shrinks below CSS pixels or the device pixel ratio (measured live on this page: <b id="st-hint-size">measuring…</b>). The adaptive budget never falls below 1,440 of 2,400 shards (60%). Every control changes what you see. The scene selector swaps the compiled Velith Wasm program without a page reload; switching is blocked while a recording runs.</p>
+          <p class="app-hint"><b>What the recorder does:</b> it asks the canvas for a stream with <code>canvas.captureStream(0)</code>, draws 240 frames at clock times 0, 1/30, 2/30 ... 239/30 s from the same fixed-step clock, and calls <code>requestFrame()</code> once per frame. MediaRecorder encodes those frames into WebM at the full canvas backing resolution (at 1x that is the canvas size shown in the HUD; at 2x it is twice that size), with no watermark and no browser UI. Progress and file size update from real recorded bytes while it runs. If the browser lacks <code>captureStream</code>, <code>requestFrame</code> or WebM MediaRecorder support, the page shows a clear <code>Cannot record:</code> error and no file is produced. <b>What it does not do:</b> the file has no audio; MediaRecorder timestamps use real time, so a stalling tab can make the clip run longer than 8 s even though the program still captures every fixed-step frame in order; the page does not offer MP4 or server-side encoding; the first and last frames fade to the background so the loop seam is clean, not a hard cut.</p>
+          <p class="app-hint"><b>What the GIF export does:</b> during the 8 s WebM recording, the page copies 100 canvas frames at 320 px wide (height follows the canvas aspect) and clock times from 0 to 7.96 s, then the <b>Export GIF</b> button encodes them in this page with its own GIF89a LZW writer. Each frame gets a per-frame adaptive palette from median cut over that frame's colours (4-bit RGB bins, up to 256 local colours), while a 256-entry global palette using a 216-colour 6x6x6 RGB cube stays in the file as the fallback. The page encodes both ways, compares the real byte sizes, downloads the smaller file for that scene and reports both sizes and whether the adaptive palette or the fixed global fallback won. The file is a real animated <code>.gif</code> download named <code>studio-sunset-loop.gif</code>, <code>studio-rain-loop.gif</code>, <code>studio-ember-loop.gif</code> or <code>studio-orbit-loop.gif</code>: 320 px wide, 100 frames, 8 cs per frame (12.5 fps), infinite loop and no audio. GIF timing is stored in centiseconds, so players show 12.5 fps. If capture or encoding is unavailable, the page shows a clear error and no GIF file. <b>What it does not do:</b> no audio, no MP4, no server-side encoding, and the reported palette trade-off is byte size versus colour accuracy on the frames actually captured.</p>
         </section>
 
         <aside class="tool-card Box app-side" aria-labelledby="st-how">
@@ -254,6 +254,19 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
       var sceneSelect = document.getElementById("st-scene");
       var sceneVal = document.getElementById("st-scene-val");
       var canvas = document.getElementById("studio-canvas");
+      var hintSize = document.getElementById("st-hint-size");
+      function paintHintSize() {
+        if (!hintSize || !canvas) return;
+        var rect = canvas.getBoundingClientRect();
+        var cw = Math.round(rect.width), ch = Math.round(rect.height);
+        if (!cw || !ch) return;
+        var ratio = canvas.width ? Math.round((canvas.width / cw) * 100) / 100 : (window.devicePixelRatio || 1);
+        hintSize.textContent = cw + "x" + ch + " px @ " + ratio + "x";
+      }
+      window.addEventListener("resize", paintHintSize, { passive: true });
+      if ("ResizeObserver" in window) { new ResizeObserver(paintHintSize).observe(canvas); }
+      [100, 400, 1000, 2000].forEach(function (ms) { setTimeout(paintHintSize, ms); });
+      paintHintSize();
       var gifBtn = document.getElementById("st-gif");
       var gifStatus = document.getElementById("st-gif-status");
       var gifSize = document.getElementById("st-gif-size");
@@ -672,10 +685,10 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
           img.alt = entry.name + " still frame";
           img.loading = "lazy";
           card.appendChild(img);
-          var h3 = document.createElement("h3");
-          h3.className = "st-pack-title";
-          h3.textContent = entry.name;
-          card.appendChild(h3);
+          var heading = document.createElement("h2");
+          heading.className = "st-pack-title";
+          heading.textContent = entry.name;
+          card.appendChild(heading);
           var facts = document.createElement("p");
           facts.className = "app-meta";
           facts.textContent = entry.source.path + " (" + entry.source.bytes.toLocaleString("en-US") + " bytes) · " + entry.wasm.bytes.toLocaleString("en-US") + " byte wasm · " + entry.webm.width + "x" + entry.webm.height + " WebM · " + entry.webm.frames + " frames · " + entry.webm.durationSeconds.toFixed(2) + " s";

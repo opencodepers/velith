@@ -7,6 +7,12 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+### Fixed
+- **Live site verification (2026-12-25).** Re-measured the live home at 1440 px (51–60 fps at pixel ratio 0.5625, eight 1.7 s samples 60, 60, 60, 51, 55, 60, 55, 55) and 1024 px (60 fps on all eight samples at pixel ratio 0.5625) in the streamed preview browser; spec 45 and its mirror now carry the fresh numbers, and the 390 px poster, stage clips and every inner page were checked live.
+- **Custom inner pages on the shared grid.** `docs/style.css` now gives `start`, `learn`, `built`, `sheets` and `design-system` the same side gutter (`--vel-gutter`, 20–64 px) and 1480 px maximum as the tool pages; the fixed-height `start`, `learn` and `sheets` apps keep their internal scrolling panels, and the studio workbench keeps its 1360 px shell with the same gutter. The long Hot Pink accent label on `design-system.html` wraps at phone width, removing the 16 px sideways overflow at 390 px.
+- **Studio share hint reads the live canvas.** `docs/studio.html` replaces the stale 615x380 / 326x300 examples with the measured size from the canvas (`#st-hint-size`, updated on resize, e.g. 610x380 at 1440 px and 288–298x300 at 390 px depending on scrollbar width); the recorder and GIF hints no longer quote stale example sizes.
+- **Site accessibility and visual pass (Phase 6 site slice).** Live checks across home and inner pages at 390 px found no missing image alt text, no unlabeled inputs, no nameless controls and a skip link plus one visible h1 on every editorial page. Fixed the findings: phone tap targets on home (`#menuBtn`, `#menuClose`, `.mini-btn`, `#pgRun`, Lab `.rail-btn`) and on the learn step rail are now 40–44 px; the Sheets toolbar buttons no longer shrink to 28 px at phone width (they keep their width, are 44 px tall and the toolbar scrolls sideways); `sheets.html` gains a screen-reader `h1` ("Velith Sheets"); studio share-pack cards use `h2` after the page `h1`; the long Hot Pink label wraps. Product-wide accessibility work remains open under Phase 6.
+
 ## [0.79.0] - 2026-12-24
 
 Scenes as code you can change: re-recorded rain clip, adaptive GIF palettes, a readable source panel and a fourth orbit scene.
