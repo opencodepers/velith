@@ -5067,3 +5067,4 @@ Date: 2026-12-25. Status: accepted. Spec in `docs/spec/45-immersive.md` section 
   inputs, not shared fields; the remaining Phase 6 components and design
   systems stay open.
 - D-0174: Three themes are value swaps on html[data-theme] from one 120-token source; theme.js loads before CSS; pagination is not built because no page needs it.
+- D-0176: Share state lives only in the location hash (`#p=` playground project, `#s=` studio scene), compressed with a tiny LZSS + base64url codec; cap is 8,000 payload characters and nothing goes to a server. Existing query and plain `#scene` deep links stay valid. The studio background scheduler uses a Web Worker 16 ms ticker only while `document.hidden`, leaving visible rAF behaviour unchanged and the Velith Wasm sources untouched.

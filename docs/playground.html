@@ -71,8 +71,13 @@
         <textarea id="pg-source" class="pg-editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Velith source code for the current file" aria-describedby="pg-status pg-announce" data-vc="field"></textarea>
         <div class="actions">
           <button id="pg-run" class="btn accent Button Button--primary" type="button" data-vc="button" data-variant="primary">Run</button>
+          <button id="pg-share" class="btn ghost Button Button--secondary" type="button" data-vc="button" data-variant="secondary">Share link</button>
           <button id="pg-reset" class="btn ghost Button Button--secondary" type="button" data-vc="button" data-variant="secondary">Reset project</button>
           <span class="meta pg-key">Ctrl / Cmd + Enter</span>
+        </div>
+        <div class="pg-share-row" id="pg-share-row" hidden>
+          <label class="pg-filelabel" for="pg-share-field">Share link</label>
+          <input id="pg-share-field" class="pg-input pg-share-field" type="text" readonly aria-label="Share link" spellcheck="false" autocomplete="off" data-vc="field">
         </div>
       </section>
 
@@ -101,6 +106,7 @@
   <script src="velith.js"></script>
   <script src="primer-theme.js"></script>
   <script src="playground-compiler.js"></script>
+  <script src="share-link.js"></script>
   <script src="playground.js"></script>
 </body>
 </html>

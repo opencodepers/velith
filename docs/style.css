@@ -1321,3 +1321,13 @@ body .sh-toolbar .sh-btn { flex:0 0 auto }
   .pg-editor{min-height:260px}
   .pg-filebar .pg-select,.pg-filebar .pg-input{max-width:100%}
 }
+
+/* v0.82: share-link fields and tables that show every row without an inner scroll. */
+.table-wrap.table-wrap-full{max-height:none}
+.pg-share-row{display:flex; align-items:center; gap:var(--v-space-2); flex-wrap:wrap; margin-top:var(--v-space-3); min-width:0}
+.pg-share-row[hidden],.st-rec-row[hidden]{display:none}
+.pg-share-row .pg-share-field{flex:1 1 260px; min-width:0; width:100%; max-width:100%}
+.st-share-field{flex:1 1 260px; min-width:0; width:100%; max-width:100%}
+@media (max-width:900px){
+  .pg-share-row .pg-share-field,.st-share-field{flex:1 1 100%}
+}

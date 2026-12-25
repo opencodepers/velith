@@ -128,12 +128,17 @@
               <option value="on" selected>Scene soundtrack on</option>
               <option value="off">Silent</option>
             </select>
+            <button class="Button Button--secondary Button--small" id="st-share-btn" type="button" data-vc="button" data-variant="secondary">Share scene</button>
           </div>
           <div class="st-rec-row">
             <button class="Button Button--primary Button--small" id="st-record" type="button" aria-describedby="st-rec-status" data-vc="button" data-variant="primary">Record 8 s loop</button>
             <progress data-vc="progress" class="st-progress" id="st-rec-progress" max="240" value="0" aria-label="Recording progress: frames captured of 240" aria-valuetext="0 of 240 frames"></progress>
             <span class="app-meta" id="st-rec-status" aria-live="off">No recording yet. Choose a scene, a format (WebM or MP4) and sound, then record the 8 s loop.</span>
             <span class="app-meta">File size <b id="st-rec-size">0 B</b></span>
+          </div>
+          <div class="st-rec-row" id="st-share-row" hidden>
+            <label class="app-meta" for="st-share-field">Share link</label>
+            <input class="pg-input st-share-field" id="st-share-field" type="text" readonly aria-label="Share link" spellcheck="false" autocomplete="off" data-vc="field">
           </div>
           <div class="st-rec-row st-gif-row">
             <button class="Button Button--secondary Button--small" id="st-gif" type="button" disabled data-vc="button" data-variant="secondary">Export GIF</button>
@@ -250,12 +255,16 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
   <script src="velith.js"></script>
   <script src="studio-gallery-data.js"></script>
   <script src="studio-sound.js"></script>
+  <script src="share-link.js"></script>
   <script src="primer-theme.js"></script>
   <script>
     (function () {
       Velith.initTheme();
       var status = document.getElementById("st-status");
       var share = document.getElementById("st-share");
+      var shareBtn = document.getElementById("st-share-btn");
+      var shareRow = document.getElementById("st-share-row");
+      var shareField = document.getElementById("st-share-field");
       var sceneSelect = document.getElementById("st-scene");
       var sceneVal = document.getElementById("st-scene-val");
       var canvas = document.getElementById("studio-canvas");
@@ -293,6 +302,160 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
       var currentProgram = null;
       var loadToken = 0;
       var sourceToken = 0;
+      var pendingShare = null;
+      var shareError = "";
+      // Frame scheduler for the studio loop. It uses requestAnimationFrame
+      // while the tab is visible and a small Web Worker timer while the tab is
+      // hidden, so an 8 s recording keeps capturing 30 frames per second and
+      // keeps its real duration when the user switches tabs.
+      var studioRaf = (function () {
+        var worker = null;
+        var pending = new Map();
+        var seq = 1;
+        function now() {
+          return (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        }
+        function ensureWorker() {
+          if (worker !== null) return worker || null;
+          if (typeof Worker !== "function" || typeof Blob !== "function" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") { worker = false; return null; }
+          try {
+            var src = "var t={};onmessage=function(e){var d=e.data;if(!d)return;if(d.cmd==='start'){if(t[d.id])clearInterval(t[d.id]);t[d.id]=setInterval(function(){postMessage(d.id)},d.ms);}else if(d.cmd==='stop'){if(t[d.id]){clearInterval(t[d.id]);delete t[d.id];}};}";
+            worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+            worker.onmessage = function (ev) {
+              var entry = pending.get(ev.data);
+              if (!entry || entry.mode !== "worker") return;
+              pending.delete(entry.id);
+              entry.cb(now());
+            };
+          } catch (e) { worker = false; }
+          return worker || null;
+        }
+        function stopEntry(entry) {
+          if (entry.mode === "worker" && worker) {
+            try { worker.postMessage({ cmd: "stop", id: entry.id }); } catch (err) {}
+          } else if (entry.mode === "raf") {
+            try { cancelAnimationFrame(entry.raf); } catch (err) {}
+          } else if (entry.mode === "timer") {
+            clearTimeout(entry.timer);
+          }
+          pending.delete(entry.id);
+        }
+        function arm(entry) {
+          if (typeof document !== "undefined" && document.hidden) {
+            var w = ensureWorker();
+            if (w) {
+              entry.mode = "worker";
+              try { w.postMessage({ cmd: "start", id: entry.id, ms: 16 }); } catch (err) { stopEntry(entry); entry.cb(now()); }
+              return;
+            }
+            entry.mode = "timer";
+            entry.timer = setTimeout(function () {
+              if (pending.get(entry.id) !== entry) return;
+              pending.delete(entry.id);
+              entry.cb(now());
+            }, 16);
+            return;
+          }
+          entry.mode = "raf";
+          entry.raf = window.requestAnimationFrame(function (ts) {
+            if (pending.get(entry.id) !== entry) return;
+            pending.delete(entry.id);
+            entry.cb(typeof ts === "number" ? ts : now());
+          });
+        }
+        function request(cb) {
+          var id = seq++;
+          var entry = { id: id, cb: cb, mode: "", raf: 0, timer: 0 };
+          pending.set(id, entry);
+          arm(entry);
+          return id;
+        }
+        function cancel(id) {
+          var entry = pending.get(id);
+          if (entry) stopEntry(entry);
+        }
+        if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+          document.addEventListener("visibilitychange", function () {
+            pending.forEach(function (entry) {
+              if (entry.mode === "worker" && worker) {
+                try { worker.postMessage({ cmd: "stop", id: entry.id }); } catch (err) {}
+              } else if (entry.mode === "raf") {
+                try { cancelAnimationFrame(entry.raf); } catch (err) {}
+              } else if (entry.mode === "timer") {
+                clearTimeout(entry.timer);
+              }
+              if (pending.get(entry.id) === entry) arm(entry);
+            });
+          });
+        }
+        return { request: request, cancel: cancel };
+      })();
+      function sceneShareState() {
+        function read(id, def) {
+          var el = document.getElementById(id);
+          var n = el ? parseInt(el.value, 10) : NaN;
+          return isFinite(n) ? n : def;
+        }
+        return {
+          scene: currentScene,
+          colour: read("st-colour", 45),
+          glow: read("st-glow", 55),
+          count: read("st-count", 2000),
+          camA: read("st-cam-a", 35),
+          camB: read("st-cam-b", 70),
+          scrub: read("st-scrub", 0)
+        };
+      }
+      function hideSceneShareField() {
+        if (shareRow) shareRow.hidden = true;
+      }
+      function shareScene() {
+        if (!window.VelithShare || typeof window.VelithShare.buildSceneLink !== "function") {
+          hideSceneShareField();
+          share.textContent = "Sharing is not available on this page. Reload to try again.";
+          announceSt("Sharing is not available. Reload to try again.");
+          return;
+        }
+        var base = String(window.location.href || "").split("#")[0].split("?")[0];
+        var result = window.VelithShare.buildSceneLink(base, sceneShareState());
+        if (!result.ok) {
+          hideSceneShareField();
+          share.textContent = result.error || "This scene cannot be put in a share link.";
+          announceSt(result.error || "This scene cannot be put in a share link.");
+          return;
+        }
+        function copied() {
+          hideSceneShareField();
+          share.textContent = "Scene share link copied to the clipboard.";
+          announceSt("Link copied");
+        }
+        function fallback() {
+          if (!shareRow || !shareField) {
+            share.textContent = "Clipboard was blocked. Copy the link from the address bar.";
+            announceSt("Clipboard blocked. Copy the link from the address bar.");
+            return;
+          }
+          shareField.value = result.url;
+          shareRow.hidden = false;
+          try { shareField.focus(); shareField.select(); } catch (e) {}
+          share.textContent = "Clipboard was blocked. Copy the scene share link from the text field.";
+          announceSt("Clipboard blocked. The scene share link is in a text field.");
+        }
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          try { navigator.clipboard.writeText(result.url).then(copied, fallback); } catch (e) { fallback(); }
+        } else fallback();
+      }
+      if (shareBtn) shareBtn.addEventListener("click", shareScene);
+      function applySceneShare(shared) {
+        if (!shared) return;
+        var pairs = [["st-colour", shared.colour], ["st-glow", shared.glow], ["st-count", shared.count], ["st-cam-a", shared.camA], ["st-cam-b", shared.camB], ["st-scrub", shared.scrub]];
+        for (var i = 0; i < pairs.length; i++) {
+          var el = document.getElementById(pairs[i][0]);
+          if (!el) continue;
+          el.value = String(pairs[i][1]);
+          try { el.dispatchEvent(new Event("input", { bubbles: true })); } catch (e) {}
+        }
+      }
       var canvasDesc = document.getElementById("st-canvas-desc");
       var a11yLive = document.getElementById("st-a11y-live");
       window.__studioLastGif = null;
@@ -753,7 +916,7 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         describeCanvas(name);
         setShareForScene(name);
         refreshSourcePanel(name);
-        if (window.history && history.replaceState) {
+        if (window.history && history.replaceState && !(initial && pendingShare)) {
           try { history.replaceState(null, "", "#" + name); } catch (e) {}
         }
         status.removeAttribute("data-state");
@@ -765,9 +928,14 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
           })
           .then(function (bytes) {
             if (token !== loadToken) return;
-            var program = Velith.instantiate(bytes, null, { document: document });
+            var program = Velith.instantiate(bytes, null, { document: document, requestAnimationFrame: studioRaf.request, cancelAnimationFrame: studioRaf.cancel });
             currentProgram = program;
             program.run("main");
+            if (pendingShare && name === pendingShare.scene) {
+              applySceneShare(pendingShare);
+              pendingShare = null;
+              announceSt("Shared scene loaded: " + SCENES[name].label + ".");
+            }
             if (status.textContent.indexOf("Loading ") === 0) status.textContent = SCENES[name].wasm + " running · studio loop started by Velith";
           })
           .catch(function (err) {
@@ -778,10 +946,26 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
       sceneSelect.addEventListener("change", function () { loadScene(sceneSelect.value, false); });
       var initial = "sunset";
       try {
-        var h = String(location.hash || "").replace(/^#/, "");
-        if (SCENES[h]) initial = h;
+        var rawHash = String(location.hash || "");
+        var sharedParsed = null;
+        if (window.VelithShare && typeof window.VelithShare.parseSceneHash === "function") sharedParsed = window.VelithShare.parseSceneHash(rawHash);
+        if (sharedParsed && sharedParsed.ok) {
+          initial = sharedParsed.scene.scene;
+          pendingShare = sharedParsed.scene;
+        } else if (sharedParsed && !sharedParsed.ok) {
+          shareError = sharedParsed.tooBig
+            ? "This shared scene link is too large to open. The limit is " + window.VelithShare.MAX_PAYLOAD + " characters, so the Sunset crystal scene was loaded."
+            : "This shared scene link is not valid, so the Sunset crystal scene was loaded.";
+        } else {
+          var h = rawHash.replace(/^#/, "");
+          if (SCENES[h]) initial = h;
+        }
       } catch (e) {}
       loadScene(initial, true);
+      if (shareError) {
+        share.textContent = shareError;
+        announceSt(shareError);
+      }
       /* Screen-reader state and progress text for play, speed, scene and recording. */
       var playBtn = document.getElementById("st-play");
       var speedBtn = document.getElementById("st-speed");

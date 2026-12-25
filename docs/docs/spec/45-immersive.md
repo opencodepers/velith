@@ -421,7 +421,7 @@ their roles exist on `index`, `playground`, `studio` and `built`; no inline
 mouse-only handler exists; no native link/button is removed from the tab order
 except roving tabs; required keyboard-run, escape, announcement, canvas-alt,
 progress-text and keyboard-map strings exist; and playground zoom reflow rules
-exist. Check counts: `check_site` 9,110 checks; `check_demos` 1,469 assertions.
+exist. Check counts: `check_site` 9,154 checks; `check_demos` 1,469 assertions.
 
 ### Verified locally and remaining limit
 
@@ -436,3 +436,111 @@ docs page showed no console errors and no sideways scroll.
 
 A real screen reader (NVDA, VoiceOver or TalkBack) and a real phone still wait
 on 25tonsna, as does hardware-GPU frame rate at pixel ratio 1.
+
+## 45.15 Share links, recording end-to-end and keyboard-map box
+
+### Share links (`docs/share-link.js`)
+
+A playground project and a studio scene can be shared by URL. The state lives
+only in the location hash; the page sends nothing to a server and makes no
+request to load it.
+
+- **Format.** A playground link is `playground.html#p=<payload>`. A studio link
+  is `studio.html#s=<payload>`. The payload is JSON (version 1, short keys),
+  compressed with a small LZSS byte codec (4,095-byte window, match length
+  3-18) and encoded as base64url. Project data holds every file name and
+  source, the entry file and the active file. Scene data holds the scene id
+  (`sunset`, `rain`, `ember`, `orbit`), colour, glow, shard count, both camera
+  keys and the scrub time.
+- **Size cap.** The payload after `#p=` or `#s=` is limited to **8,000
+  characters**; a full link is the page URL plus `#p=`/`#s=` plus that payload.
+  The Share button does not copy an over-cap link and shows: “This project is
+  too large for a share link. The link needs N characters; the limit is 8000.
+  Remove some code and try again.” An over-cap link opened from the address
+  bar shows “This share link is too large to open. The limit is 8000
+  characters, so the saved project was loaded.” and the page keeps working.
+- **Playground.** A **Share link** button sits next to Run. With clipboard
+  access it copies the link and the polite `#pg-announce` region says “Link
+  copied”. If the clipboard is blocked, the link appears in the read-only
+  text field `#pg-share-field` (labelled “Share link” and focused) and the
+  page announces that the link is in a text field. Opening a shared link
+  loads every file, the entry and the active file, then Run compiles and runs
+  it. An invalid payload shows “This share link is not valid, so the saved
+  project was loaded.” and the saved or first preset still loads and runs.
+  The older deep links `?source=`, `?preset=` and `?run=1` still work.
+- **Studio.** A **Share scene** button sits in the studio format/sound row.
+  It copies the scene link and `#st-a11y-live` announces “Link copied”; when
+  the clipboard is blocked the link appears in `#st-share-field`. Opening a
+  scene link loads that scene, applies colour, glow, shards, camera keys and
+  scrub time, updates the canvas text alternative, and announces “Shared
+  scene loaded: <scene>.” Invalid or over-cap scene links fall back to Sunset
+  crystal with a clear message. The plain `#rain`, `#ember` and `#orbit` deep
+  links still work.
+- **Tests.** `scripts/check_share_links.mjs` (run by `scripts/check_site.mjs`)
+  adds 27 checks: a one-file link round-trips; a three-file link round-trips
+  files, entry and active file and is shorter than the source text; seven
+  invalid payload shapes fail with a message and no throw; an unknown hash is
+  ignored; an over-cap project is rejected with the 8,000-character message;
+  an over-cap hash fails gracefully; a studio scene link round-trips all
+  controls; invalid and over-cap scene payloads and plain `#scene` hashes are
+  handled; and the share buttons, script tags, clipboard fallback fields,
+  polite “Link copied” text, background scheduler and full-height keyboard-map
+  rule are present.
+
+### Studio recording end-to-end
+
+A real 8 s recording was run in the browser to “Recording saved” with the
+download arriving. Results at 1440x900 px on the Sunset crystal scene, WebM
+format, sound on, canvas backing store 610x380 px:
+
+| Run | Download arrived | Saved text | File bytes | Video | Audio | Last video PTS |
+| --- | --- | --- | --- | --- | --- | --- |
+| Tab visible | 9.0 s after click | 9.2 s after click | 1,265,694 B (UI 1.2 MB) | 240 VP9 frames 610x380 | Opus stereo 48 kHz | 7.974 s |
+| Tab hidden for 4 s mid-recording | 9.0 s after click | 9.2 s after click | 1,256,779 B (UI 1.2 MB) | 240 VP9 frames 610x380 | Opus stereo 48 kHz | 7.977 s |
+
+The download is named `studio-sunset-loop.webm`. The polite live region
+announced “Recording saved. Saved studio-sunset-loop.webm · 240 frames at 30
+fps · canvas 610x380 px · 1.2 MB · Opus soundtrack”, and the scene returned to
+“paused 1x · loop on”.
+
+**What broke when backgrounded.** The studio loop ran only on
+`requestAnimationFrame`. In a hidden tab the browser throttled that to about
+1 Hz: with the tab hidden for 4 s the progress only moved from 27 to 30 frames,
+and when the tab returned the recorder stretched the clip to a last video PTS
+of 8.897 s for the same 240 frames. The fix is in `docs/studio.html`: a small
+frame scheduler uses `requestAnimationFrame` while the tab is visible and a
+Web Worker `setInterval(16 ms)` ticker while `document.hidden`, re-arming the
+pending tick on `visibilitychange`. With the fix the same 4 s hidden test moved
+from 27 to 160 frames while hidden, ended with 240 frames and a last video PTS
+of 7.977 s, and downloaded normally. The Velith scene sources and Wasm files
+are unchanged.
+
+### Keyboard-map box on `design-system.html`
+
+The keyboard-map table now uses `<div class="table-wrap table-wrap-full">`
+with `.table-wrap.table-wrap-full{max-height:none}`. At 1440 px the box client
+height and scroll height are both 1,077 px and the last row bottom is 1,277 px
+inside a box bottom of 1,278 px; at 390 px the box is not vertically clipped
+(client height 2,141 px equals scroll height 2,141 px) and only scrolls
+sideways inside itself, with no page sideways scroll (page scroll width 380 px
+at a 390 px viewport). No row is cut mid-line.
+
+### Checks and live verification
+
+`scripts/check_site.mjs` passes 9,146 checks across 45 pages and 11 redirect
+stubs (including the 27 new share-link checks and 45.15 spec guards); `scripts/check_demos.mjs`
+passes 1,469 assertions; `docs/velith.js` is byte-identical to
+`demos/velith.js`; this chapter and its mirror are byte-identical. Local browser
+tests covered one-file and multi-file shared playground links through to a
+working Run (“Run finished, exit 0, output 1 line in 1 ms.” and “Run finished,
+exit 0, output 3 lines in 1 ms.”), invalid and over-cap links, the clipboard
+fallback field, and a shared studio link restoring Cold night rain with colour
+80%, glow 20%, 1,600 shards, camera keys 10/90 and scrub 4.2 s. Live checks at
+1440, 1024 and 390 px in dark, light and high-contrast on home, playground,
+studio and design-system showed no console errors and no sideways scroll, and
+one live shared playground link ran from its URL to a working Run.
+
+Still waiting on 25tonsna: a real phone, a real screen reader (NVDA, VoiceOver
+or TalkBack) to hear the copy and recording announcements, and hardware-GPU
+frame rate at pixel ratio 1. Clipboard permission behaviour and download
+arrival were tested in Chromium; other browsers may differ.

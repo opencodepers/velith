@@ -12,6 +12,15 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Update docs (`docs/proofs.html`, spec 38.14 + 38.9 + mirror, spec 02/03 + mirrors, spec index, README, PROGRESS, DECISIONS D-0180 to D-0183, CHANGELOG), labels/version 0.82.0, built data 34 entries at 0.82.0, pinned counts; run full gate twice (`npm test` twice, check_site, check_studio_pack, check_demos, phone sweep at 390/320 px, prove/explain --check).
 - [x] Release v0.82.0: PR, merge, tag v0.82.0, GitHub release with tar.gz, zip and SHA256SUMS; verify each asset 200 and live Pages with cache-busting and phone sweep.
 
+## Site patch: share links, studio recording and keyboard-map box (2026-12-25)
+
+- [x] Add `docs/share-link.js` (LZSS + base64url, 8,000-character payload cap, `#p=` project and `#s=` studio scene, clean failure results).
+- [x] Playground: **Share link** next to Run, polite “Link copied”, read-only fallback field, hash load with one and several files, graceful invalid/over-cap message, existing `?source=`/`?preset=`/`?run=1` deep links kept.
+- [x] Studio: **Share scene** in the controls, polite “Link copied”, read-only fallback field, `#s=` scene restore (scene, colour, glow, shards, camera keys, scrub), graceful invalid/over-cap message, plain `#scene` deep links kept.
+- [x] Studio recording: verified 8 s WebM to “Recording saved” and download at 1440 px (1,265,694 bytes, 240 VP9 frames 610x380, Opus stereo 48 kHz, last PTS 7.974 s); fixed backgrounded-tab stall with a Worker ticker while hidden (4 s hidden: 1,256,779 bytes, last PTS 7.977 s).
+- [x] Keyboard map: `.table-wrap-full` (`max-height:none`) ends on a row boundary with no inner vertical scroll at 1440 and 390 px.
+- [x] Tests and docs: 27 share-link checks in `scripts/check_share_links.mjs` run by `check_site`; spec 45.15 + mirror, CHANGELOG, PROGRESS, DECISIONS D-0176; deploy and live check at 3 widths x 3 themes plus one live shared link to a working Run.
+
 ## Release v0.81.0 Proof checker reach (2026-12-25)
 
 - [x] Widen the proof universe: parser proof types `Bool`, `Int`, `Tree` and negative literals; kernel type checks, fixed reductions and two rules (`bool_cases`, `tree_induction`); no new axiom or trusted hole; `stdlib/proof.vel` 2347 -> 2970 formatted lines.
