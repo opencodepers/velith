@@ -2037,3 +2037,4 @@ version labels on every page.
 ## Open questions
 
 None.
+- 2026-12-25: Three token themes and six real shared components added; spec 45.13 records counts, contrast and guards.

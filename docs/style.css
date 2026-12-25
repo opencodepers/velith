@@ -246,8 +246,8 @@ main{padding:46px clamp(var(--v-space-5),4.2vw,60px) 80px; min-width:0}
     background:color-mix(in srgb, var(--bgColor-default) 88%, transparent); backdrop-filter:blur(16px); padding:var(--v-space-2) 28px var(--v-space-2) 14px;
     overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch;
     scrollbar-width:thin; scrollbar-color:var(--fgColor-muted) transparent;
-    -webkit-mask-image:linear-gradient(to right, black calc(100% - 28px), rgba(0,0,0,.2));
-    mask-image:linear-gradient(to right, black calc(100% - 28px), rgba(0,0,0,.2));
+    -webkit-mask-image:linear-gradient(to right, black calc(100% - 28px), var(--v-color-black-a02));
+    mask-image:linear-gradient(to right, black calc(100% - 28px), var(--v-color-black-a02));
   }
   .rail::-webkit-scrollbar{height:6px}
   .rail::-webkit-scrollbar-thumb{height:6px; background:var(--fgColor-muted); border:0; border-radius:999px}
@@ -302,7 +302,7 @@ main{padding:46px clamp(var(--v-space-5),4.2vw,60px) 80px; min-width:0}
 /* Code blocks are always dark. Beat the generic .tool-page code colour in both themes. */
 .tool-page .code-block code{color:var(--codeMirror-fgColor)}
 /* Dark theme keeps the documented warm code text; both themes exceed 4.5:1. */
-[data-color-mode="dark"] .tool-page .code-block code{color:#E9E6DE}
+[data-color-mode="dark"] .tool-page .code-block code{color:var(--v-color-metal-04)}
 
 /* Tasks app */
 .app-add{display:flex; flex-direction:column; gap:var(--v-space-2)}
@@ -910,7 +910,7 @@ html[data-color-mode="light"][data-light-theme="light"]{
   --vel-fg-soft:color-mix(in srgb, var(--v-color-void) 74%, var(--v-color-light-bg));
   --vel-fg-dim:color-mix(in srgb, var(--v-color-void) 58%, var(--v-color-light-bg));
   --vel-accent:var(--v-color-void);
-  --vel-accent-ink:var(--v-color-ice);
+  --vel-accent-ink:var(--v-color-light-bg);
   --vel-quiet-fg:var(--v-color-light-quiet);
   --vel-art:var(--v-color-void);
   --vel-code-bg:var(--v-color-ink);
@@ -952,7 +952,7 @@ html[data-color-mode="light"][data-light-theme="light"]{
   --borderRadius-large:2px;
   --shadow-resting-small:none;
   --shadow-resting-medium:none;
-  --shadow-floating-large:0 24px 64px rgba(0,0,0,.55);
+  --shadow-floating-large:0 24px 64px var(--v-color-black-a055);
   --focus-outlineColor:var(--vel-accent);
   --focus-outline:2px solid var(--vel-accent);
   --color-focus-outline:var(--vel-accent);
@@ -1006,7 +1006,7 @@ html[data-color-mode="light"][data-light-theme="light"]{
   --color-border-default:var(--vel-rule);
   --color-border-muted:var(--vel-rule);
   --overlay-bgColor:var(--vel-graphite);
-  --overlay-backdrop-bgColor:rgba(4,5,7,.72);
+  --overlay-backdrop-bgColor:var(--v-color-deep-a072);
 }
 
 /* Base canvas and typography. */
@@ -1293,3 +1293,20 @@ body .sh-toolbar .sh-btn { flex:0 0 auto }
   body .lr-steps button { min-height:44px; min-width:44px; justify-content:center; padding:var(--v-space-2) 10px }
   body .sh-toolbar .sh-btn { min-height:44px; padding:0 var(--v-space-3) }
 }
+
+/* Three-theme switcher controls (token-driven, no colour literals). */
+.theme-select{
+  appearance:none;-webkit-appearance:none;height:32px;padding:0 26px 0 10px;
+  background:var(--bgColor-default) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23B9BEC8' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 9px center;
+  color:var(--fgColor-default);border:1px solid var(--borderColor-emphasis);border-radius:var(--borderRadius-medium);
+  font:500 12px/1 var(--fontStack-monospace);letter-spacing:.04em;cursor:pointer;
+}
+.theme-select:hover{border-color:var(--fgColor-default)}
+.theme-switch{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--borderColor-emphasis);border-radius:var(--borderRadius-medium);background:var(--bgColor-default)}
+.theme-switch [data-theme-set]{
+  appearance:none;border:0;background:transparent;color:var(--fgColor-default);cursor:pointer;
+  font:500 12px/1 var(--fontStack-monospace);letter-spacing:.03em;padding:7px 10px;border-radius:var(--borderRadius-small);
+}
+.theme-switch [data-theme-set][aria-pressed="true"]{background:var(--bgColor-emphasis);color:var(--fgColor-onEmphasis)}
+.theme-switch [data-theme-set]:hover{text-decoration:underline}
+@media (max-width:600px){.theme-switch [data-theme-set]{padding:7px var(--v-space-2);font-size:11px}}
