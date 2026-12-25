@@ -2,6 +2,13 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Site patch: v0.83.0 match patterns, guards and P013 limits (2026-12-25)
+
+- [x] Update `docs/language-enums.html`: remove the stale unsupported-limits text; document `_` wildcards, nested payload patterns and guards with three new runnable examples using the existing Run pattern; show the real E0322 (nested witness and guard-only coverage), E0315 and E0301 output and the runtime `panic: no match arm matched`; state that guard reachability is not decided statically.
+- [x] Update `docs/proofs.html`: remove the stale no-guards/no-nested-patterns statement and note that the proof bridge rejects guarded arms with P013.
+- [x] Rebuild `docs/playground-compiler.js` from the v0.83.0 compiler and prove it in the page (nested-pattern-plus-guard program output `big pair 11`, `zero-left`, `node 3`, `leaf`).
+- [x] Move `docs/site-version.js` (`VERSION` and `SITE_RELEASE`), every current page release label, spec 40/45 and the README status to v0.83.0; update `check_site` `SITE_RELEASE`, stale-phrase guards and the compiler-backed examples (`check_site` 9455 checks across 46 pages and 11 redirect stubs; `check_demos` 1471 assertions). PR opened; live Pages verification after merge.
+
 ## Site patch: runnable core language guides (2026-12-25)
 
 - [x] Add Run buttons to the six examples in `docs/errors.html` and the five examples in `docs/language-v019.html` with a shared `docs/runnable.js`: compile the shown source with the real browser bundle, run Wasm with `Velith.instantiate`, print the real output in a labelled polite region, and show a short compile error with code, file and line plus the full diagnostic.

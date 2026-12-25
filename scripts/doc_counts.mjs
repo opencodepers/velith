@@ -33,4 +33,4 @@ export const EXPECTED_SUITE_CHECKS = Object.freeze({
   lsp: 203,
 });
 
-export const EXPECTED_NODE_TESTS = 446;
+export const EXPECTED_NODE_TESTS = 472;

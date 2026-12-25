@@ -2,6 +2,15 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0186: Enums guide documents v0.83 match patterns and site labels move to v0.83.0 (docs site v0.83.0)
+
+Date: 2026-12-25. Status: accepted.
+
+- **Two stale claims fixed, not hidden.** `docs/language-enums.html` removes the "guards, nested patterns and `_` wildcards are not supported yet" limits section and replaces it with sections for wildcards, nested patterns, guards, the new pattern errors (E0322 nested witness and guard-only coverage, E0315 duplicate binding, E0301 non-Bool guard), the runtime `panic: no match arm matched` safety net and the honest limit that guard reachability is not decided statically. The three new examples are complete programs with real compiler output and use the shared `docs/runnable.js` pattern. `docs/proofs.html` replaces the stale no-guards/no-nested-patterns statement and records that the proof bridge rejects guarded arms with P013.
+- **The browser bundle is rebuilt, not patched.** `docs/playground-compiler.js` is rebuilt from the v0.83.0 compiler with `scripts/build_playground.mjs`; the page proved it by compiling and running a nested-pattern-plus-guard program with output `big pair 11`, `zero-left`, `node 3`, `leaf`, and `check_site` compiles and runs all three new examples with the shipped bundle.
+- **One version source, now v0.83.0.** `docs/site-version.js` sets `VERSION` and `SITE_RELEASE` to 0.83.0. Every current release label in `docs/*.html` (54 `data-velith-version` labels, kickers, meta descriptions, protected-now tables, install links), spec 40/45 and the README status header read v0.83.0; historical v0.82 prose stays historical. `scripts/check_site.mjs` sets `SITE_RELEASE` to 0.83.0, guards the new page text and stale phrases, and `scripts/doc_counts.mjs` updates the Node test total to 472.
+- **Honest limit on the runtime panic.** The checker rejects non-exhaustive source matches, so `panic: no match arm matched` is a back-end safety net; the page says so plainly and the v0.83 compiler test exercises it by removing arms from valid IR.
+
 ## D-0185: Core language guides run their shown examples (docs site, 2026-12-25)
 
 Date: 2026-12-25. Status: accepted.
