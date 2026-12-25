@@ -564,3 +564,12 @@ body{font-size:16px;line-height:1.5}
   .hero-rise>span{transform:none !important;animation:none !important}
   .cursor-dot,.cursor-ring{display:none !important}
 }
+/* 2026-12-25 phone tap targets on the home and Lab controls. */
+@media (max-width:820px){
+  .menu-btn,.mm-close{min-height:44px;padding:0 14px;align-items:center;justify-content:center}
+  .mini-btn{min-height:40px;padding:0 12px}
+  .pg-run{min-height:44px;padding:0 16px}
+  .rail-btn{min-height:44px;padding:10px 12px}
+  .code-tab,.arch-tab{min-height:40px}
+  .code .copy,.code .bar .copy,.copy{min-height:36px;padding-left:10px;padding-right:10px}
+}

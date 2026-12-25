@@ -1251,3 +1251,45 @@ main.tool-page{max-width:var(--vel-max);padding:48px var(--vel-gutter) 80px;line
 }
 /* v0.79: studio keeps its original 615x380 workbench layout and committed clip size. */
 .studio-page .shell{max-width:1360px}
+
+/* 2026-12-25 site patch: custom inner pages join the shared grid (same side gutter and 1480 px maximum). */
+body .st-shell, body .lr-shell { max-width:var(--vel-max) }
+body .st-main, body .lr-main {
+  max-width:none;
+  padding:24px var(--vel-gutter) 16px;
+  line-height:1.55;
+}
+body .Layout-main {
+  width:100%;
+  max-width:var(--vel-max);
+  margin-left:auto;
+  margin-right:auto;
+  padding:32px var(--vel-gutter) 80px;
+  line-height:1.55;
+}
+body .sh-main {
+  max-width:var(--vel-max);
+  margin-left:auto;
+  margin-right:auto;
+  padding:8px var(--vel-gutter) 0;
+  line-height:1.55;
+}
+body .ds-main {
+  width:100%;
+  max-width:var(--vel-max);
+  margin-left:auto;
+  margin-right:auto;
+  padding:32px var(--vel-gutter) 80px;
+  line-height:1.55;
+}
+.ds-main .Label { max-width:100%; white-space:normal; overflow-wrap:anywhere; line-height:1.5; padding-top:2px; padding-bottom:2px; }
+body .sh-toolbar .sh-btn { flex:0 0 auto }
+@media (max-width:900px){
+  body .st-main, body .lr-main { padding:16px var(--vel-gutter) 12px }
+  body .Layout-main, body .ds-main { padding:24px var(--vel-gutter) 64px }
+  body .sh-main { padding:6px var(--vel-gutter) 0 }
+  .rail button, .rail .rail-btn { min-height:44px; padding:9px 12px }
+  .copy { min-height:36px; padding-left:10px; padding-right:10px }
+  body .lr-steps button { min-height:44px; min-width:44px; justify-content:center; padding:8px 10px }
+  body .sh-toolbar .sh-btn { min-height:44px; padding:0 12px }
+}

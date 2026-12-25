@@ -20,6 +20,15 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Extend harness/check_site/pack checks and add `compiler/tests/v079.test.ts` (5 tests, 446 total); run full gate (`npm test` twice, check_site, check_studio_pack, webgl-check, prove/explain, demos) green.
 - [x] Wire docs, spec 44.13 + 42.19 + mirrors, DECISIONS D-0166 to D-0169, built data 34 entries at 0.79.0, version 0.79.0, README, CHANGELOG, PROGRESS; release PR, merge, tag v0.79.0, GitHub release with tar.gz, zip and SHA256SUMS; verify live Pages pages, clips, GIFs and source panel with cache-busting.
 
+## Site verification and accessibility pass (2026-12-25, docs site on v0.79.0)
+
+- [x] Confirm the live site after v0.78.2 merged into v0.79.0: home hero at 1440 px (51–60 fps at pixel ratio 0.5625 over repeated eight-sample runs: first run 60, 60, 60, 51, 55, 60, 55, 55; post-patch run 60, 60, 60, 60, 60, 60, 60, 55) and 1024 px (55–60 fps at pixel ratio 0.75–0.5625: one run 60 on all eight, short post-patch run 55 on three at 0.75), 390 px tall poster `hero-sculpture-390.webp` with no sideways scroll, five showcase stages, and every listed inner page reachable with no console errors.
+- [x] Audit every inner page on the shared grid at 1440 and 390 px; add a `docs/style.css` layer so `start`, `learn`, `built`, `sheets` and `design-system` share the 20–64 px side gutter and 1480 px maximum; fix the 16 px `design-system.html` overflow at 390 px from the long Hot Pink label.
+- [x] Make the studio share hint read the live measured canvas size (`#st-hint-size`, 610x380 px @ 1x at 1440 px, 288–298x300 px at 390 px depending on scrollbar width) and remove stale example sizes from the recorder and GIF hints.
+- [x] Correct spec 45 + mirror, CHANGELOG and PROGRESS to the fresh 2026-12-25 fps measurement and the v0.79.0 release constant; add `check_site` guards for the custom-page grid, the live studio hint and the fresh fps numbers.
+- [x] Take the Phase 6 site slice of "Accessibility and visual checks": skip links, landmarks, heading order, alt text, accessible control names, focus rings, reduced-motion behaviour, 320/390 overflow and phone tap targets across home and inner pages (product-wide accessibility remains open under Phase 6).
+- [ ] Verify hardware-GPU fps at pixel ratio 1 and speed on a real phone (not available in this environment).
+
 ## Release v0.78.2 Accent, staged showcases, shared grid and faster hero (2026-12-24, docs site)
 
 - [x] Add one accent colour, Hot Pink `#FF5C9A`, once per screen: hero wordmark period, section numbers, staged "The detail" labels and the inner-page kicker rule; keep the rest chrome and add the colour to the palette allowlist and checks.
