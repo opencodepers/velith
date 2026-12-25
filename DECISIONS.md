@@ -2,6 +2,15 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0185: Core language guides run their shown examples (docs site, 2026-12-25)
+
+Date: 2026-12-25. Status: accepted.
+
+- **Real programs only.** The six `errors.html` examples and five `language-v019.html` examples are complete programs whose outputs already came from the Wasm build; each gets a Run button that compiles the shown source with the shipped `docs/playground-compiler.js` and runs it with `Velith.instantiate`. Nothing is mocked or pre-recorded in the runner.
+- **One shared runner, lazy compile.** `docs/runnable.js` serves every new button. It compiles on first click instead of running eleven programs on page load; the already-run enums page keeps its own auto-running script. Compile errors are announced as a short polite status line with error code, file and line, and the full diagnostic goes into the output region.
+- **The check compiles too.** `scripts/check_site.mjs` loads the shipped bundle and Wasm loader and runs each of the 11 examples, failing when a shown output stops matching the compiler or when the button, labelled output, polite status, script wiring or error message shape is missing. `errors.html` compiles as `errors.vel` so the real panic message keeps its `errors.vel:3` location.
+- **No invented pages.** `language-functions.html` and `language-structs.html` do not exist in the repository or on the live site (HTTP 404). Functions, structs, methods, lists, closures, maps/sets and the full-program example stay in `learn.html`, whose runner already compiles and runs each of its 13 steps. Missing separate feature pages are not created here; the report says so plainly.
+
 ## D-0184: Enums guide owns v0.82 documentation and Site label moves to 0.82.0 (docs site v0.82.0)
 
 The language release v0.82.0 already shipped; the docs site now documents it without changing the language repo's source. `docs/language-enums.html` is the canonical guide for enums and `match`: it shows plain and recursive/mutual enums, the real `velith check` messages for `E0322` and `E0301`, the honest limits (no guards, nested patterns or `_` wildcard arms; `_` only as an ignored payload slot as in `treefold.vel`), and the real `examples/treefold.vel` program and output. The docs `title`/`kicker` and spec/40 current-release header now read v0.82.0 because the task required every current release label to read v0.82.0; `docs/site-version.js` `SITE_RELEASE` is 0.82.0 so the home footer reads `Velith v0.82.0 · Site v0.82.0` and the design-system frontage labels match. Historical prose (v0.78.1/v0.78.2 frontage history) stays historical.
