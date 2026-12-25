@@ -1,6 +1,6 @@
 {
   "name": "@velith/compiler",
-  "version": "0.80.0",
+  "version": "0.81.0",
   "private": true,
   "description": "The Velith programming language compiler",
   "type": "module",
@@ -12,8 +12,8 @@
     "test": "node --test \"tests/*.test.ts\" && node ../scripts/test_crypto.mjs && node ../scripts/test_tls.mjs && node ../scripts/test_sig.mjs && node ../scripts/test_x509.mjs && node ../scripts/test_tls_client.mjs && node ../scripts/test_tls_server.mjs && node ../scripts/test_https.mjs && node ../scripts/test_serve.mjs && node ../scripts/test_ws.mjs && node ../scripts/test_persist.mjs && node ../scripts/test_cluster.mjs && node ../scripts/test_auth.mjs && node ../scripts/test_security.mjs && node ../scripts/test_argon2.mjs && node ../scripts/test_totp.mjs && node ../scripts/test_2fa.mjs && node ../scripts/test_smtp.mjs && node ../scripts/test_email.mjs && node ../scripts/test_ops.mjs && node ../scripts/test_hardening.mjs && node ../scripts/test_passkeys.mjs && node ../scripts/test_claims.mjs && node ../scripts/test_rotation.mjs && node ../scripts/test_budget.mjs && node ../scripts/test_dkim.mjs && node ../scripts/test_rsasign.mjs && node ../scripts/test_anchor.mjs && node ../tools/webgl-check.mjs",
     "typecheck": "tsc --noEmit",
     "velith": "node src/cli.ts",
-    "prove": "node src/cli.ts prove ../stdlib/mathproof.vel ../stdlib/animproof.vel ../demos/mathx.vel ../examples/animproof.vel",
-    "explain": "node src/cli.ts explain --check ../stdlib/mathproof.vel ../stdlib/animproof.vel ../demos/mathx.vel ../examples/animproof.vel",
+    "prove": "node src/cli.ts prove ../stdlib/mathproof.vel ../stdlib/animproof.vel ../stdlib/wideproof.vel ../demos/mathx.vel ../examples/animproof.vel ../examples/walletproof.vel",
+    "explain": "node src/cli.ts explain --check ../stdlib/mathproof.vel ../stdlib/animproof.vel ../stdlib/wideproof.vel ../demos/mathx.vel ../examples/animproof.vel ../examples/walletproof.vel",
     "test:proof": "node --test tests/v065.test.ts tests/v073.test.ts tests/v074.test.ts",
     "check:webgl": "node ../tools/webgl-check.mjs",
     "fmt:check": "node src/cli.ts fmt --check ../examples ../demos ../tests-project ../benchmarks ../stdlib ../packages",

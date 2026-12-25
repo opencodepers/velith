@@ -1,7 +1,7 @@
-# 38. Proofs in Velith (v0.65.0)
+# 38. Proofs in Velith (v0.81.0)
 
-Status: **Implemented** in v0.65.0 (D-0121, D-0122). Tests:
-`compiler/tests/v065.test.ts` (6 Node tests; Node test count 358).
+Status: **Implemented** in v0.65.0 (D-0121, D-0122); widened in v0.81.0.
+Tests: `compiler/tests/v065.test.ts`..`v081.test.ts`.
 A proof is carried by a normal `.vel` file, checked by a kernel written in
 Velith, and re-checked in one command with `velith prove`. Explanations are
 generated and checked for drift with `velith explain`.
@@ -59,23 +59,31 @@ kernel, not by the expression type checker.
 
 ## 38.2 Formula and term grammar
 
-The typed universe of the kernel is natural numbers and lists of naturals:
+The typed universe of the kernel is natural numbers, lists of naturals,
+booleans, signed integers and binary trees:
 
-- Types: `Nat`, `List<Nat>`.
-- Terms: variable names, decimal natural literals, `succ(t)`, `cons(t, ts)`,
-  `nil`, `true`, `false`, and calls `fn(arg, ...)` over the kernel's fixed
-  definitions and the spec function names.
+- Types: `Nat`, `List<Nat>`, `Bool`, `Int`, `Tree`.
+- Terms: variable names, natural and shifted literals, `succ(t)`,
+  `cons(t, ts)`, `nil`, `true`, `false`, `leaf()`, `node(n, l, r)`, and calls
+  `fn(arg, ...)` over the kernel's fixed definitions and the spec function
+  names. v0.81 adds boolean `not`, `andb`, `orb`; integer `iadd`, `isub`,
+  `ineg`, `imul`, `ileq` (negative literals like `-3` are accepted in proof
+  terms); and tree `tsize`, `tsum`, `tmirror`.
 - Formulas: `t1 == t2`, `A && B`, `A -> B`, `forall x: TYPE. A`,
-  `exists x: TYPE. A`.
+  `exists x: TYPE. A`. A numeric literal is accepted where `Nat` or `Int` is
+  expected; variables keep their declared type.
 
 Formulas are serialized to s-expressions for the kernel. Matching uses the
 binder names written in the source; there is no alpha-renaming. The maths
 library therefore uses distinct binder names in lemmas and proofs.
 
 The spec functions in `stdlib/mathproof.vel` use Velith `Int` and
-`List<Int>` with non-negative values. The proof universe is `Nat` and
-`List<Nat>`; the runtime bridge feeds only non-negative inputs. Negative
-`Int` values and machine overflow are **not** covered by proofs.
+`List<Int>` with non-negative values. Those old theorems still live in the
+`Nat` and `List<Nat>` universe and the old runtime bridge feeds only
+non-negative inputs. v0.81 adds `Bool`, `Int` and `Tree` quantifiers and
+terms; the `Int` universe is signed mathematical integers abstracted by the
+kernel, while Velith `Int` values are fixed-width machine integers with
+wrapping overflow. Machine overflow is **not** covered by proofs.
 
 ## 38.3 Kernel and rules
 
@@ -99,6 +107,8 @@ parses one JSON certificate and checks each step with exactly one named rule:
 | `exists_elim` | eliminates a cited existential through a cited `forall` implication; witness must not occur in the conclusion |
 | `nat_induction` | combines a base case and a step case `forall n. P(n) -> P(succ(n))` into `forall n. P(n)` |
 | `list_induction` | combines a `nil` base and a `cons` step case into `forall xs. P(xs)` |
+| `bool_cases` | combines the cited `P(true)` and `P(false)` facts into `forall b: Bool. P(b)` |
+| `tree_induction` | combines the cited `P(leaf())` base and `forall n l r. P(l) -> P(r) -> P(node(n, l, r))` step into `forall t: Tree. P(t)` |
 | `intro` | introduces the block's `given` variables and `assume` facts, then checks the block's target |
 
 Every step's conclusion is checked by construction: if it does not follow
@@ -131,7 +141,9 @@ The trusted base is:
 
 1. `stdlib/proof.vel` and its fixed reduction definitions for `succ`, `cons`,
    `add`, `mul`, `len`, `append`, `reverse`, `sum`, `sum_pos`, `map_inc`,
-   `map_inc2`, `sum_to` and `leq`.
+   `map_inc2`, `sum_to`, `leq`, the v0.81 Bool operations (`not`, `andb`,
+   `orb`), Int operations (`iadd`, `isub`, `ineg`, `imul`, `ileq`) and Tree
+   model (`leaf()`, `node`, `tsize`, `tsum`, `tmirror`).
 2. The Velith compiler and Wasm runtime used to compile and execute the
    kernel.
 3. The TypeScript loader in `compiler/src/proof.ts` that parses source proof
@@ -143,8 +155,9 @@ There are no other axioms. The kernel's rules are the proof rules; the
 reduction table is the trusted definition of the spec functions. The kernel
 is not formally verified: its own correctness is trusted, and the compiler
 that compiles it is trusted. The formatted kernel is larger than the
-"few hundred lines" goal (2347 lines; 2220 before v0.73), so its size is reported honestly as
-part of the trusted base.
+"few hundred lines" goal (2970 lines in v0.81; 2347 after v0.73; 2220 before
+v0.73), so its size is reported honestly as part of the trusted base. No
+axioms and no trusted holes were added for Bool, Int or Tree.
 
 ## 38.5 The maths library
 
@@ -166,8 +179,10 @@ part of the trusted base.
 theorems, 180 steps** for those two files (44 theorems, 360 steps with the v0.73 animation library and example; chapter 43). No lemma without a checked proof can be used: an
 unproved or later theorem is rejected with P008.
 
-Not proved in v0.65: a `sort` ordered/same-elements theorem (no `sort`
-spec lemma exists), and anything outside the Nat/List<Nat> universe.
+Not proved: a `sort` ordered/same-elements theorem (no `sort` spec lemma
+exists), anything over `List<Int>`, `List<Bool>` or `List<Tree>`, and general
+Int induction or commutativity (v0.81 Int proofs are rewrite/constant-folding
+laws).
 
 ## 38.6 Commands
 
@@ -241,7 +256,13 @@ or machine arithmetic.
   allocation, bounds or aliasing.
 - No concurrency reasoning: no threads, races, atomics or async.
 - No sorting theorem (see 38.5).
-- No negative `Int` coverage: proofs are over `Nat` and `List<Nat>`.
+- v0.81 really checks `Bool`, `Int` and `Tree` laws, but the `Tree` proofs
+  reason about the kernel's Tree model only: Velith has no recursive enum, so
+  there is no compiled Velith tree function for the runtime bridge. The Bool
+  and Int laws are checked on compiled Velith functions by the v0.81 bridge
+  over 120 samples on C and Wasm (testing, not proof). Constant folding inside
+  the kernel uses Wasm `Int` arithmetic, so proofs do not cover literals
+  beyond 64-bit range or any machine overflow.
 - The runtime bridge is testing, not proof.
 - Proof blocks are checked but do not alter code generation; the C/Wasm
   back ends ignore them.
@@ -307,3 +328,47 @@ overflow, compiled Float timeline functions, WebGL pixels, loop seams and
 arbitrary fractional delta splits. `compiler/tests/v074.test.ts` adds the
 C/Wasm 300-sample bridge and a false fixed-point bound P004 case; see chapter
 44 for the full v0.74 scope.
+
+## 38.13 v0.81 additions: Bool, Int, Tree and the wallet example
+
+v0.81 widens the ordinary proof universe instead of adding axioms. The parser
+accepts `Bool`, `Int`, `List<Nat>` and `Tree` as proof types and negative
+integer literals in proof terms; the kernel type-checks those types, reduces
+their fixed operations, and adds two ordinary rules: `bool_cases` and
+`tree_induction`. The kernel stays one Velith file and grows from 2347 to
+2970 formatted lines with no holes, no `sorry` and no new axioms.
+
+New library `stdlib/wideproof.vel` (10 theorems, 67 steps) with functions
+`wide_not`, `wide_and`, `wide_or`, `wide_iadd`, `wide_isub`, `wide_ineg`,
+`wide_add_nat` and a clearly marked `wide_tree_model` marker:
+
+- Bool: `wide_not_not` = `forall b: Bool. not(not(b)) == b` by `bool_cases`
+  on the two literals; `wide_and_true` = `forall b: Bool. andb(b, true) == b`
+  by `reduce`.
+- Int: `wide_int_sub_self` = `forall x: Int. isub(x, x) == 0`;
+  `wide_int_add_neg` = `forall x: Int. iadd(x, ineg(x)) == 0`;
+  `wide_int_cancel` = `forall a: Int. forall b: Int. isub(iadd(a, b), b) == a`;
+  `wide_int_literal` = `iadd(-3, 5) == 2` (all by `reduce`).
+- Nat helpers: `wide_add_succ_right` and `wide_add_comm` (8 and 13 steps) are
+  repeated locally so the file checks alone.
+- Tree: `wide_tree_size_mirror` = `forall t: Tree. tsize(tmirror(t)) == tsize(t)`
+  and `wide_tree_sum_mirror` = `forall t: Tree. tsum(tmirror(t)) == tsum(t)`,
+  both by `tree_induction` (17 steps each).
+
+The plain-text explanation is generated and drift-checked:
+`stdlib/wideproof.explain.txt` (109 claims, 10 theorems).
+`examples/walletproof.vel` is the end-to-end example application: a small
+signed-delta wallet with three real Velith functions, `wallet_apply`,
+`wallet_undo` and `wallet_roundtrip`, and three kernel-checked properties
+(`wallet_apply_zero`, `wallet_undo_neg`, `wallet_roundtrip_restores`; 3
+theorems, 6 steps). `velith explain` writes `examples/walletproof.explain.txt`
+(21 claims), which explains each function in plain words with its signature,
+description, exact source SHA-256 and every proof step. `velith run
+examples/walletproof.vel` prints `wallet start 100 after 125 undo 100
+roundtrip 100`. With all six proof files, `velith prove` checks 62 theorems
+and 467 steps; the new library and wallet example alone check 13 theorems
+and 73 steps. `compiler/tests/v081.test.ts` (5 Node tests) checks these
+counts, four negative cases (false Bool case P004, wrong Tree base P005,
+false Int equality P004, rejected `List<Int>` E0201), the explanations, and
+two 120-sample C/Wasm bridges over the compiled Bool/Int library functions
+and the actual wallet functions (testing, not proof).

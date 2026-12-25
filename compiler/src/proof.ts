@@ -47,7 +47,7 @@ export class ProofError extends Error {
 
 export function proofTermText(t: ProofTerm): string {
   if (t.kind === "var") return t.name;
-  if (t.kind === "nat") return String(t.value);
+  if (t.kind === "nat" || t.kind === "int") return String(t.value);
   if (t.kind === "bool") return t.value ? "true" : "false";
   if (t.kind === "nil") return "nil";
   return `${t.fn}(${t.args.map(proofTermText).join(", ")})`;
@@ -70,6 +70,7 @@ export function proofFormulaText(f: ProofFormula, outerPrec = 0): string {
 function termJson(t: ProofTerm): unknown {
   if (t.kind === "var") return ["var", t.name];
   if (t.kind === "nat") return ["nat", t.value];
+  if (t.kind === "int") return ["int", t.value];
   if (t.kind === "bool") return ["bool", t.value];
   if (t.kind === "nil") return ["nil"];
   return ["app", t.fn, ...t.args.map(termJson)];
@@ -515,6 +516,8 @@ const RULE_HELP: Record<string, string> = {
   exists_elim: "eliminating a cited existential through a forall implication",
   nat_induction: "natural-number induction from the cited base and step facts",
   list_induction: "list induction from the cited base and step facts",
+  bool_cases: "case split on a Bool value from the cited true and false facts",
+  tree_induction: "binary-tree induction from the cited leaf and node facts",
   intro: "introducing the block's given variables and assumptions",
 };
 

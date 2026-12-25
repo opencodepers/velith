@@ -7,6 +7,23 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-25
+
+Proof checker reach: `Bool`, `Int` and a recursive `Tree` shape, plus a checked wallet example and live studio canvas hint text.
+
+### Added
+
+- **Widened proof universe.** Proof types now include `Bool`, `Int` and `Tree` next to `Nat` and `List<Nat>`; proof terms accept `true`/`false`, negative integer literals, `not`/`andb`/`orb`, `iadd`/`isub`/`ineg`/`imul`/`ileq`, and `leaf()`/`node(n, l, r)`/`tsize`/`tsum`/`tmirror`. The kernel adds exactly two ordinary rules, `bool_cases` (true/false facts prove `forall b: Bool. P(b)`) and `tree_induction` (leaf base plus `P(l) -> P(r) -> P(node(n, l, r))` step proves `forall t: Tree. P(t)`). No axiom, no trusted hole. `stdlib/proof.vel` grows from 2347 to 2970 formatted lines in the same one file.
+- **`stdlib/wideproof.vel`** (10 theorems, 67 steps): Bool double negation by `bool_cases` (`wide_not_not`), Bool conjunction identity (`wide_and_true`), Int subtraction/cancellation/negation and negative literal folding (`wide_int_sub_self`, `wide_int_add_neg`, `wide_int_cancel` = `forall a b: Int. isub(iadd(a, b), b) == a`, `wide_int_literal` = `iadd(-3, 5) == 2`), two self-contained Nat helpers (`wide_add_succ_right`, `wide_add_comm`) and Tree mirror size and label sum (`wide_tree_size_mirror`, `wide_tree_sum_mirror`, 17 steps each).
+- **Checked example application `examples/walletproof.vel`.** Three real Velith functions (`wallet_apply`, `wallet_undo`, `wallet_roundtrip`) with three kernel-checked properties (`wallet_apply_zero`, `wallet_undo_neg`, `wallet_roundtrip_restores`; 3 theorems, 6 steps). `velith run examples/walletproof.vel` prints `wallet start 100 after 125 undo 100 roundtrip 100`. Generated plain-text explanations: `stdlib/wideproof.explain.txt` (109 claims) and `examples/walletproof.explain.txt` (21 claims), both re-checked by `velith explain --check`.
+- **Tests:** `compiler/tests/v081.test.ts` adds 5 tests (456 Node tests): theorem/step counts, four negative cases (false Bool case P004, missing Tree induction fact P005, false Int equality P004, rejected `List<Int>` E0201), explanation drift checks, docs checks, and two 120-sample C/Wasm runtime bridges over compiled Bool/Int functions and the actual wallet functions (testing, not proof).
+
+### Changed
+
+- **Studio hint text no longer quotes stale canvas sizes.** `docs/studio.html` recorder prose points to the live measured `#st-hint-size`; spec 44.14 states the live responsive range (about 610x380 px @ 1x at 1440 px and 288-298x300 px @ 1x at 390 px depending on scrollbar width), and `check_site.mjs` guards both the live hint and the range.
+- **Docs and version:** `docs/proofs.html` gains the widened universe and wallet walkthrough; spec 38.13 + mirror, spec index, DECISIONS D-0174 to D-0177, README, PROGRESS, TASKS, built data 34 entries at 0.81.0, version 0.81.0. Limits: Tree proofs cover the kernel model only because Velith has no recursive enum yet; `List<Int>`/`List<Bool>`/`List<Tree>`, sorted-list theorems and general Int induction/commutativity are not checked; machine overflow is uncovered.
+
+
 ## [0.80.0] - 2026-12-25
 
 Studio with sound and MP4, plus a real-browser phone-width guard for every site page.

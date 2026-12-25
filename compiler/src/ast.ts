@@ -72,7 +72,7 @@ export interface FnDecl extends Node {
 
 
 // ---- Proof declarations (v0.65) ----
-export type ProofType = "Nat" | "List<Nat>";
+export type ProofType = "Nat" | "List<Nat>" | "Bool" | "Int" | "Tree";
 
 export interface ProofDecl extends Node {
   kind: "proof";
@@ -117,6 +117,7 @@ export type ProofFormula =
 export type ProofTerm =
   | { kind: "var"; name: string; pos: Pos }
   | { kind: "nat"; value: number; pos: Pos }
+  | { kind: "int"; value: number; pos: Pos }
   | { kind: "bool"; value: boolean; pos: Pos }
   | { kind: "nil"; pos: Pos }
   | { kind: "app"; fn: string; args: ProofTerm[]; pos: Pos };

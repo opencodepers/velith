@@ -210,9 +210,9 @@ export class Parser {
   private parseProofType(): ProofType {
     this.proofSkip();
     const t = this.peek();
-    if (t.kind === "ident" && t.text === "Nat") {
+    if (t.kind === "ident" && (t.text === "Nat" || t.text === "Bool" || t.text === "Int" || t.text === "Tree")) {
       this.advance();
-      return "Nat";
+      return t.text as ProofType;
     }
     if (t.kind === "ident" && t.text === "List") {
       this.advance();
@@ -221,13 +221,13 @@ export class Parser {
       this.proofSkip();
       const elem = this.expectIdent("`Nat` inside `List<Nat>`");
       if (elem.name !== "Nat") {
-        throw err("E0201", `the proof universe only has Nat and List<Nat>, found List<${elem.name}>`, elem.pos, elem.name.length);
+        throw err("E0201", `the proof universe only has List<Nat>; List<${elem.name}> is not checked yet`, elem.pos, elem.name.length);
       }
       this.proofSkip();
       this.expect(">", "`>` to close `List<Nat>`");
       return "List<Nat>";
     }
-    throw err("E0201", `expected a proof type (Nat or List<Nat>), found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length));
+    throw err("E0201", `expected a proof type (Nat, List<Nat>, Bool, Int or Tree), found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length));
   }
 
   private parseProof(): ProofDecl {
@@ -410,12 +410,28 @@ export class Parser {
       this.expect(")", "`)` to close the term");
       return inner;
     }
+    if (t.kind === "-") {
+      this.advance();
+      this.proofSkip();
+      const n = this.peek();
+      if (n.kind !== "int") {
+        throw err("E0201", `expected an integer after \`-\` in a proof term, found ${describe(n.kind, n.text)}`, this.posOf(n), Math.max(1, n.text.length));
+      }
+      this.advance();
+      const value = -Number(n.text.replace(/_/g, ""));
+      if (!Number.isSafeInteger(value)) {
+        throw err("E0201", `proof numerals must be safe integers, found -${n.text}`, this.posOf(t), n.text.length + 1);
+      }
+      return { kind: "int", value, pos: this.posOf(t) };
+    }
     if (t.kind === "int") {
       this.advance();
-      const value = Number(t.text.replace(/_/g, ""));
-      if (!Number.isSafeInteger(value) || value < 0) {
-        throw err("E0201", `proof numerals must be non-negative natural numbers, found ${t.text}`, this.posOf(t), t.text.length);
+      const text = t.text.replace(/_/g, "");
+      const value = Number(text);
+      if (!Number.isSafeInteger(value)) {
+        throw err("E0201", `proof numerals must be safe integers, found ${t.text}`, this.posOf(t), t.text.length);
       }
+      if (value < 0) return { kind: "int", value, pos: this.posOf(t) };
       return { kind: "nat", value, pos: this.posOf(t) };
     }
     if (t.kind === "true" || t.kind === "false") {

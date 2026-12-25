@@ -2,6 +2,15 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Release v0.81.0 Proof checker reach (2026-12-25)
+
+- [x] Widen the proof universe: parser proof types `Bool`, `Int`, `Tree` and negative literals; kernel type checks, fixed reductions and two rules (`bool_cases`, `tree_induction`); no new axiom or trusted hole; `stdlib/proof.vel` 2347 -> 2970 formatted lines.
+- [x] Add `stdlib/wideproof.vel` (10 theorems, 67 steps): Bool `wide_not_not`/`wide_and_true`, Int `wide_int_sub_self`/`wide_int_add_neg`/`wide_int_cancel`/`wide_int_literal`, local Nat helpers, Tree `wide_tree_size_mirror`/`wide_tree_sum_mirror`; generate `stdlib/wideproof.explain.txt` (109 claims).
+- [x] Add the honest end-to-end example application `examples/walletproof.vel` (3 real Velith functions, 3 checked properties, 3 theorems / 6 steps), run it, and generate `examples/walletproof.explain.txt` (21 claims) with plain-text explanations of each function; add `compiler/tests/v081.test.ts` (5 tests, 456 total) with negative cases and two 120-sample C/Wasm bridges.
+- [x] Fix stale studio hint text: remove fixed canvas examples from `docs/studio.html`; state the live measured responsive range in spec 44 + mirror; guard the live hint and range in `check_site.mjs`.
+- [x] Update docs (`docs/proofs.html`, spec 38.13 + mirror, spec README, README, PROGRESS, DECISIONS D-0174 to D-0177, CHANGELOG), built data 34 entries at 0.81.0, version 0.81.0, pinned test counts; run full gate twice (`npm test` twice, check_site, check_studio_pack, phone sweep, prove/explain, demos).
+- [x] Release v0.81.0: PR, merge, tag v0.81.0, GitHub release with tar.gz, zip and SHA256SUMS; verify live Pages and release assets with cache-busting.
+
 ## Release v0.80.0 Studio with sound and MP4 (2026-12-25)
 
 - [x] Synthesize a deterministic 8 s stereo 48 kHz scene soundtrack in `docs/studio-sound.js` (sunset, rain, ember, orbit): seeded noise and pad partials, peak normalized to 0.5 (-6 dBFS), seam 0, fade end 7.80 s (rain 7.10 s), Node render 73-127 ms; play it through Web Audio into `createMediaStreamDestination` during recording.
