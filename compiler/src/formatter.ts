@@ -423,7 +423,7 @@ class Formatter {
 
   private proofTerm(t: ProofTerm): string {
     if (t.kind === "var") return t.name;
-    if (t.kind === "nat") return String(t.value);
+    if (t.kind === "nat" || t.kind === "int") return String(t.value);
     if (t.kind === "bool") return t.value ? "true" : "false";
     if (t.kind === "nil") return "nil";
     return `${t.fn}(${t.args.map((a) => this.proofTerm(a)).join(", ")})`;

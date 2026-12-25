@@ -31,7 +31,7 @@ mkdirSync(shotsDir, { recursive: true });
 
 const report = {
   tool: "tools/webgl-check.mjs",
-  version: "0.80.0",
+  version: "0.81.0",
   startedAt: new Date().toISOString(),
   mode: baseArg ? "published" : "local-docs-static-server",
   status: "FAIL",

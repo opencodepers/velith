@@ -1,0 +1,198 @@
+// Velith widened proof universe example (v0.81): Bool, Int and Tree.
+fn wide_not(x: Bool) -> Bool {
+    if x {
+        return false
+    }
+    return true
+}
+
+fn wide_and(a: Bool, b: Bool) -> Bool {
+    if a {
+        return b
+    }
+    return false
+}
+
+fn wide_or(a: Bool, b: Bool) -> Bool {
+    if a {
+        return true
+    }
+    return b
+}
+
+fn wide_iadd(a: Int, b: Int) -> Int {
+    return a + b
+}
+
+fn wide_isub(a: Int, b: Int) -> Int {
+    return a - b
+}
+
+fn wide_ineg(a: Int) -> Int {
+    return 0 - a
+}
+
+fn wide_add_nat(a: Int, b: Int) -> Int {
+    return a + b
+}
+
+// Kernel Tree model marker: Velith has no recursive enum yet.
+fn wide_tree_model(t: Int) -> Int {
+    return t
+}
+
+// Double negation on Bool, proved by splitting on the two Bool values.
+proof wide_not_not about wide_not {
+    theorem forall b: Bool. not(not(b)) == b
+    step case_true: not(not(true)) == true by reduce
+    step case_false: not(not(false)) == false by reduce
+    step main: forall b: Bool. not(not(b)) == b by bool_cases using case_true, case_false
+}
+
+// A Bool conjunction with true leaves the value unchanged.
+proof wide_and_true about wide_and {
+    theorem forall b: Bool. andb(b, true) == b
+    step main: forall b: Bool. andb(b, true) == b by intro {
+        given b: Bool
+        step body: andb(b, true) == b by reduce
+    }
+}
+
+// Subtraction of a value from itself gives zero on Int.
+proof wide_int_sub_self about wide_isub {
+    theorem forall x: Int. isub(x, x) == 0
+    step main: forall x: Int. isub(x, x) == 0 by intro {
+        given x: Int
+        step body: isub(x, x) == 0 by reduce
+    }
+}
+
+// Adding the negation of a value gives zero on Int.
+proof wide_int_add_neg about wide_iadd {
+    theorem forall x: Int. iadd(x, ineg(x)) == 0
+    step main: forall x: Int. iadd(x, ineg(x)) == 0 by intro {
+        given x: Int
+        step body: iadd(x, ineg(x)) == 0 by reduce
+    }
+}
+
+// Adding b then subtracting b cancels out on Int.
+proof wide_int_cancel about wide_isub {
+    theorem forall a: Int. forall b: Int. isub(iadd(a, b), b) == a
+    step main: forall a: Int. forall b: Int. isub(iadd(a, b), b) == a by intro {
+        given a: Int
+        given b: Int
+        step body: isub(iadd(a, b), b) == a by reduce
+    }
+}
+
+// Negative integer literals fold: -3 + 5 = 2.
+proof wide_int_literal about wide_iadd {
+    theorem iadd(-3, 5) == 2
+    step main: iadd(-3, 5) == 2 by reduce
+}
+
+// Successor on the right of Nat addition, repeated for a self-contained file.
+proof wide_add_succ_right about wide_add_nat {
+    theorem forall s1: Nat. forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2))
+    step base: forall s2: Nat. add(0, succ(s2)) == succ(add(0, s2)) by intro {
+        given s2: Nat
+        step body: add(0, succ(s2)) == succ(add(0, s2)) by reduce
+    }
+    step step: forall s1: Nat. (forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2))) -> (forall s2: Nat. add(succ(s1), succ(s2)) == succ(add(succ(s1), s2))) by intro {
+        given s1: Nat
+        assume ih: forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2))
+        step inner: forall s2: Nat. add(succ(s1), succ(s2)) == succ(add(succ(s1), s2)) by intro {
+            given s2: Nat
+            step ihs: add(s1, succ(s2)) == succ(add(s1, s2)) by forall_elim using ih with s2
+            step marker: succ(add(s1, succ(s2))) == succ(add(s1, succ(s2))) by refl
+            step body: add(succ(s1), succ(s2)) == succ(add(succ(s1), s2)) by subst using ihs, marker
+        }
+    }
+    step main: forall s1: Nat. forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2)) by nat_induction using base, step
+}
+
+// Commutativity of Nat addition, repeated here so this file is self-contained.
+proof wide_add_comm about wide_add_nat {
+    theorem forall c1: Nat. forall c2: Nat. add(c1, c2) == add(c2, c1)
+    step base: forall c2: Nat. add(0, c2) == add(c2, 0) by intro {
+        given c2: Nat
+        step az: add(c2, 0) == c2 by reduce
+        step body: add(0, c2) == add(c2, 0) by sym using az
+    }
+    step step: forall c1: Nat. (forall c2: Nat. add(c1, c2) == add(c2, c1)) -> (forall c2: Nat. add(succ(c1), c2) == add(c2, succ(c1))) by intro {
+        given c1: Nat
+        assume ih: forall c2: Nat. add(c1, c2) == add(c2, c1)
+        step inner: forall c2: Nat. add(succ(c1), c2) == add(c2, succ(c1)) by intro {
+            given c2: Nat
+            step ihc: add(c1, c2) == add(c2, c1) by forall_elim using ih with c2
+            step asr1: forall s2: Nat. add(c2, succ(s2)) == succ(add(c2, s2)) by forall_elim using wide_add_succ_right with c2
+            step asr: add(c2, succ(c1)) == succ(add(c2, c1)) by forall_elim using asr1 with c1
+            step marker: succ(add(c1, c2)) == succ(add(c1, c2)) by refl
+            step t2: succ(add(c1, c2)) == succ(add(c2, c1)) by subst using ihc, marker
+            step t3: succ(add(c2, c1)) == add(c2, succ(c1)) by sym using asr
+            step body: add(succ(c1), c2) == add(c2, succ(c1)) by trans using t2, t3
+        }
+    }
+    step main: forall c1: Nat. forall c2: Nat. add(c1, c2) == add(c2, c1) by nat_induction using base, step
+}
+
+// Mirroring a binary tree keeps its node count.
+proof wide_tree_size_mirror about wide_tree_model {
+    theorem forall t: Tree. tsize(tmirror(t)) == tsize(t)
+    step base: tsize(tmirror(leaf())) == tsize(leaf()) by reduce
+    step step: forall n: Nat. forall l: Tree. forall r: Tree. tsize(tmirror(l)) == tsize(l) -> tsize(tmirror(r)) == tsize(r) -> tsize(tmirror(node(n, l, r))) == tsize(node(n, l, r)) by intro {
+        given n: Nat
+        given l: Tree
+        given r: Tree
+        assume ihl: tsize(tmirror(l)) == tsize(l)
+        assume ihr: tsize(tmirror(r)) == tsize(r)
+        step red: tsize(tmirror(node(n, l, r))) == succ(add(tsize(tmirror(r)), tsize(tmirror(l)))) by reduce
+        step marker1: succ(add(tsize(tmirror(r)), tsize(tmirror(l)))) == succ(add(tsize(tmirror(r)), tsize(tmirror(l)))) by refl
+        step s1: succ(add(tsize(tmirror(r)), tsize(tmirror(l)))) == succ(add(tsize(r), tsize(tmirror(l)))) by subst using ihr, marker1
+        step marker2: succ(add(tsize(r), tsize(tmirror(l)))) == succ(add(tsize(r), tsize(tmirror(l)))) by refl
+        step s2: succ(add(tsize(r), tsize(tmirror(l)))) == succ(add(tsize(r), tsize(l))) by subst using ihl, marker2
+        step s3a: tsize(tmirror(node(n, l, r))) == succ(add(tsize(r), tsize(tmirror(l)))) by trans using red, s1
+        step s3: tsize(tmirror(node(n, l, r))) == succ(add(tsize(r), tsize(l))) by trans using s3a, s2
+        step comm1: forall c2: Nat. add(tsize(r), c2) == add(c2, tsize(r)) by forall_elim using wide_add_comm with tsize(r)
+        step comm2: add(tsize(r), tsize(l)) == add(tsize(l), tsize(r)) by forall_elim using comm1 with tsize(l)
+        step marker3: succ(add(tsize(r), tsize(l))) == succ(add(tsize(r), tsize(l))) by refl
+        step s4: succ(add(tsize(r), tsize(l))) == succ(add(tsize(l), tsize(r))) by subst using comm2, marker3
+        step s5: tsize(tmirror(node(n, l, r))) == succ(add(tsize(l), tsize(r))) by trans using s3, s4
+        step rhs: succ(add(tsize(l), tsize(r))) == tsize(node(n, l, r)) by reduce
+        step body: tsize(tmirror(node(n, l, r))) == tsize(node(n, l, r)) by trans using s5, rhs
+    }
+    step main: forall t: Tree. tsize(tmirror(t)) == tsize(t) by tree_induction using base, step
+}
+
+// Mirroring a binary tree keeps the sum of its labels.
+proof wide_tree_sum_mirror about wide_tree_model {
+    theorem forall t: Tree. tsum(tmirror(t)) == tsum(t)
+    step base: tsum(tmirror(leaf())) == tsum(leaf()) by reduce
+    step step: forall n: Nat. forall l: Tree. forall r: Tree. tsum(tmirror(l)) == tsum(l) -> tsum(tmirror(r)) == tsum(r) -> tsum(tmirror(node(n, l, r))) == tsum(node(n, l, r)) by intro {
+        given n: Nat
+        given l: Tree
+        given r: Tree
+        assume ihl: tsum(tmirror(l)) == tsum(l)
+        assume ihr: tsum(tmirror(r)) == tsum(r)
+        step lhs: tsum(tmirror(node(n, l, r))) == add(n, add(tsum(tmirror(r)), tsum(tmirror(l)))) by reduce
+        step markerA: add(n, add(tsum(tmirror(r)), tsum(tmirror(l)))) == add(n, add(tsum(tmirror(r)), tsum(tmirror(l)))) by refl
+        step a1: add(n, add(tsum(tmirror(r)), tsum(tmirror(l)))) == add(n, add(tsum(r), tsum(tmirror(l)))) by subst using ihr, markerA
+        step markerB: add(n, add(tsum(r), tsum(tmirror(l)))) == add(n, add(tsum(r), tsum(tmirror(l)))) by refl
+        step a2: add(n, add(tsum(r), tsum(tmirror(l)))) == add(n, add(tsum(r), tsum(l))) by subst using ihl, markerB
+        step a3a: tsum(tmirror(node(n, l, r))) == add(n, add(tsum(r), tsum(tmirror(l)))) by trans using lhs, a1
+        step a3: tsum(tmirror(node(n, l, r))) == add(n, add(tsum(r), tsum(l))) by trans using a3a, a2
+        step comm1: forall c2: Nat. add(tsum(r), c2) == add(c2, tsum(r)) by forall_elim using wide_add_comm with tsum(r)
+        step comm2: add(tsum(r), tsum(l)) == add(tsum(l), tsum(r)) by forall_elim using comm1 with tsum(l)
+        step markerC: add(n, add(tsum(r), tsum(l))) == add(n, add(tsum(r), tsum(l))) by refl
+        step a4: add(n, add(tsum(r), tsum(l))) == add(n, add(tsum(l), tsum(r))) by subst using comm2, markerC
+        step a5: tsum(tmirror(node(n, l, r))) == add(n, add(tsum(l), tsum(r))) by trans using a3, a4
+        step rhs: add(n, add(tsum(l), tsum(r))) == tsum(node(n, l, r)) by reduce
+        step body: tsum(tmirror(node(n, l, r))) == tsum(node(n, l, r)) by trans using a5, rhs
+    }
+    step main: forall t: Tree. tsum(tmirror(t)) == tsum(t) by tree_induction using base, step
+}
+
+fn main() {
+    print("wideproof example: Bool, Int and Tree lemmas checked by velith prove")
+}

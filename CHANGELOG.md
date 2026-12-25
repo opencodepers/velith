@@ -18,6 +18,54 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - **Studio share hint reads the live canvas.** `docs/studio.html` replaces the stale 615x380 / 326x300 examples with the measured size from the canvas (`#st-hint-size`, updated on resize, e.g. 610x380 at 1440 px and 288–298x300 at 390 px depending on scrollbar width); the recorder and GIF hints no longer quote stale example sizes.
 - **Site accessibility and visual pass (Phase 6 site slice).** Live checks across home and inner pages at 390 px found no missing image alt text, no unlabeled inputs, no nameless controls and a skip link plus one visible h1 on every editorial page. Fixed the findings: phone tap targets on home (`#menuBtn`, `#menuClose`, `.mini-btn`, `#pgRun`, Lab `.rail-btn`) and on the learn step rail are now 40–44 px; the Sheets toolbar buttons no longer shrink to 28 px at phone width (they keep their width, are 44 px tall and the toolbar scrolls sideways); `sheets.html` gains a screen-reader `h1` ("Velith Sheets"); studio share-pack cards use `h2` after the page `h1`; the long Hot Pink label wraps. Product-wide accessibility work remains open under Phase 6.
 
+## [0.81.0] - 2026-12-25
+
+Proof checker reach: `Bool`, `Int` and a recursive `Tree` shape, plus a checked wallet example and live studio canvas hint text.
+
+### Added
+
+- **Widened proof universe.** Proof types now include `Bool`, `Int` and `Tree` next to `Nat` and `List<Nat>`; proof terms accept `true`/`false`, negative integer literals, `not`/`andb`/`orb`, `iadd`/`isub`/`ineg`/`imul`/`ileq`, and `leaf()`/`node(n, l, r)`/`tsize`/`tsum`/`tmirror`. The kernel adds exactly two ordinary rules, `bool_cases` (true/false facts prove `forall b: Bool. P(b)`) and `tree_induction` (leaf base plus `P(l) -> P(r) -> P(node(n, l, r))` step proves `forall t: Tree. P(t)`). No axiom, no trusted hole. `stdlib/proof.vel` grows from 2347 to 2970 formatted lines in the same one file.
+- **`stdlib/wideproof.vel`** (10 theorems, 67 steps): Bool double negation by `bool_cases` (`wide_not_not`), Bool conjunction identity (`wide_and_true`), Int subtraction/cancellation/negation and negative literal folding (`wide_int_sub_self`, `wide_int_add_neg`, `wide_int_cancel` = `forall a b: Int. isub(iadd(a, b), b) == a`, `wide_int_literal` = `iadd(-3, 5) == 2`), two self-contained Nat helpers (`wide_add_succ_right`, `wide_add_comm`) and Tree mirror size and label sum (`wide_tree_size_mirror`, `wide_tree_sum_mirror`, 17 steps each).
+- **Checked example application `examples/walletproof.vel`.** Three real Velith functions (`wallet_apply`, `wallet_undo`, `wallet_roundtrip`) with three kernel-checked properties (`wallet_apply_zero`, `wallet_undo_neg`, `wallet_roundtrip_restores`; 3 theorems, 6 steps). `velith run examples/walletproof.vel` prints `wallet start 100 after 125 undo 100 roundtrip 100`. Generated plain-text explanations: `stdlib/wideproof.explain.txt` (109 claims) and `examples/walletproof.explain.txt` (21 claims), both re-checked by `velith explain --check`.
+- **Tests:** `compiler/tests/v081.test.ts` adds 5 tests (457 Node tests): theorem/step counts, four negative cases (false Bool case P004, missing Tree induction fact P005, false Int equality P004, rejected `List<Int>` E0201), explanation drift checks, docs checks, and two 120-sample C/Wasm runtime bridges over compiled Bool/Int functions and the actual wallet functions (testing, not proof).
+
+### Changed
+
+- **Studio hint text no longer quotes stale canvas sizes.** `docs/studio.html` recorder prose points to the live measured `#st-hint-size`; spec 44.14 states the live responsive range (about 610x380 px @ 1x at 1440 px and 288-298x300 px @ 1x at 390 px depending on scrollbar width), and `check_site.mjs` guards both the live hint and the range.
+- **Docs and version:** `docs/proofs.html` gains the widened universe and wallet walkthrough; spec 38.13 + mirror, spec index, DECISIONS D-0174 to D-0177, README, PROGRESS, TASKS, built data 34 entries at 0.81.0, version 0.81.0. Limits: Tree proofs cover the kernel model only because Velith has no recursive enum yet; `List<Int>`/`List<Bool>`/`List<Tree>`, sorted-list theorems and general Int induction/commutativity are not checked; machine overflow is uncovered.
+
+
+## [0.80.0] - 2026-12-25
+
+Studio with sound and MP4, plus a real-browser phone-width guard for every site page.
+
+### Added
+
+- **Synthesized scene soundtrack.** `docs/studio-sound.js` renders 8 s of stereo 48 kHz PCM for each scene (sunset, rain, ember, orbit) with peak normalized to 0.5 (-6 dBFS), seed-deterministic noise and pad partials, and a fade end at 7.80 s (rain filter fade 7.10 s). Measured in Node: peak 0.5, RMS 0.1354 / 0.1398 / 0.1587 / 0.1518, first/last sample seam 0, render 73-127 ms. During recording `docs/velith.js` plays the buffer into `createMediaStreamDestination` and adds the track to the canvas stream. `compiler/tests/v080.test.ts` checks the render in Node.
+- **Format and sound controls.** `docs/studio.html` adds `#st-format` (WebM default, MP4) and `#st-audio` (on default, off). `compiler/src/web.ts` exposes `web::record_config`, `web::record_name` and `web::record_audio`; the four `demos/studio*.vel` scenes read the selects, start the recorder with frame 0 and report `Saved studio-<scene>-loop.webm|mp4 · 240 frames at 30 fps · canvas WxH px · size · Opus soundtrack`. The download extension follows the real container; unsupported browsers keep the clear error text.
+- **Real committed MP4 clips with audio.** Each scene commits a WebM and an MP4 with stereo 48 kHz Opus audio: WebM sunset 1,186,296 / rain 1,765,685 / ember 882,733 / orbit 932,198 bytes; MP4 sunset 1,196,600 / rain 1,757,444 / ember 863,976 / orbit 939,457 bytes (brand `isom`, fragmented, VP9 + Opus, 238-240 frames, 7.93-8.00 s, seam 0.00-0.03%, mean -17.4 to -15.9 dB, peak -6.0 to -5.8 dB). GIFs re-recorded: sunset 935,460 / rain 1,870,730 / ember 682,355 / orbit 567,654 bytes (still silent, 320x199, 100 frames, 12.5 fps, global fallback palette).
+- **Phone-width guard.** `tools/webgl-check.mjs` adds `sitePhoneTest`: all 56 `docs/*.html` pages at 390x844 and 320x700 must have no horizontal page overflow. `docs/design-system.html` now wraps Primer labels on small screens (`.ds-main .Label{white-space:normal; overflow-wrap:anywhere; max-width:100%}`), fixing the only page that overflowed at 360 px and below.
+
+### Changed
+
+- **Loop fade ends earlier in all four scenes** (sunset `(7.80 - t) / 0.45`; rain, ember and orbit `(7.10 - t) / 0.45`) so the frame at the 7.9 s seam probe sits at background; failure messages and the saved status use the real file name and audio state. Rebuilt Wasm: `studio.wasm` 114,215, `studio_rain.wasm` 113,713, `studio_ember.wasm` 113,688, `studio_orbit.wasm` 113,341 bytes; source lines 835 / 818 / 823 / 822.
+- **Parsers and checks.** `scripts/studio_gallery_data.mjs` now parses fragmented MP4 boxes in pure Node and WebM audio/video tracks, measures loudness with ffmpeg `volumedetect`, requires an audible stereo 48 kHz Opus track in every WebM and MP4, and `scripts/check_studio_pack.mjs` passes 211 checks across 4 WebM clips, 4 MP4 clips, 4 GIF clips and the gallery. The harness records all 8 clips plus 4 GIFs and commits a clip only when it is missing, at least 10% smaller, or has no Opus track.
+- **Gallery and docs.** `docs/studio.html`, `docs/studio-gallery.html` and `docs/studio-gallery-data.js` list WebM, MP4 and GIF downloads with Opus facts and honest limits. Spec 44.14 and 42.20 plus mirrors, DECISIONS D-0170 to D-0173, README, PROGRESS, TASKS, built data 34 entries at 0.80.0 and version 0.80.0 are wired; `compiler/tests/v080.test.ts` adds tests.
+
+### Measured
+
+- **Headless Chromium + SwiftShader, deviceScaleFactor 1, harness PASS:** studio recorder checks pass for each scene and format (8 clips + 4 GIFs); `sitePhoneTest` PASS with 56 pages at 390 px and 56 pages at 320 px. Studio page 16.67 ms / 60 fps rAF at 1440 and 390 px. `check_studio_pack.mjs`: 211 checks. Software renderer numbers on one machine, not hardware GPU speed.
+
+### Limits
+
+- The soundtrack is synthesized, not recorded audio. MP4 is fragmented VP9 + Opus as muxed by Chromium `MediaRecorder`, not H.264/AAC, and other browsers may not offer `video/mp4`. GIF stays silent; no server-side encoding. The phone guard checks horizontal overflow in headless Chromium at 390 and 320 px, not a physical phone. Seam is sampled at 7.9 s / 7.85 s or the last frame, not every frame pair. Hardware GPU speed, macOS and a real phone remain unverified.
+
+### Fixed
+- **Live site verification (2026-12-25).** Repeated live eight-sample runs at 1440 px read 51–60 fps at pixel ratio 0.5625 (first run 60, 60, 60, 51, 55, 60, 55, 55; post-patch run 60, 60, 60, 60, 60, 60, 60, 55). At 1024 px runs read 55–60 fps at pixel ratio 0.75–0.5625 (one eight-sample run 60 on all eight at 0.5625; a short post-patch run 55 on three samples at 0.75) in the streamed preview browser; spec 45 and its mirror now carry the fresh numbers, and the 390 px poster, stage clips and every inner page were checked live.
+- **Custom inner pages on the shared grid.** `docs/style.css` now gives `start`, `learn`, `built`, `sheets` and `design-system` the same side gutter (`--vel-gutter`, 20–64 px) and 1480 px maximum as the tool pages; the fixed-height `start`, `learn` and `sheets` apps keep their internal scrolling panels, and the studio workbench keeps its 1360 px shell with the same gutter. The long Hot Pink accent label on `design-system.html` wraps at phone width, removing the 16 px sideways overflow at 390 px.
+- **Studio share hint reads the live canvas.** `docs/studio.html` replaces the stale 615x380 / 326x300 examples with the measured size from the canvas (`#st-hint-size`, updated on resize, e.g. 610x380 at 1440 px and 288–298x300 at 390 px depending on scrollbar width); the recorder and GIF hints no longer quote stale example sizes.
+- **Site accessibility and visual pass (Phase 6 site slice).** Live checks across home and inner pages at 390 px found no missing image alt text, no unlabeled inputs, no nameless controls and a skip link plus one visible h1 on every editorial page. Fixed the findings: phone tap targets on home (`#menuBtn`, `#menuClose`, `.mini-btn`, `#pgRun`, Lab `.rail-btn`) and on the learn step rail are now 40–44 px; the Sheets toolbar buttons no longer shrink to 28 px at phone width (they keep their width, are 44 px tall and the toolbar scrolls sideways); `sheets.html` gains a screen-reader `h1` ("Velith Sheets"); studio share-pack cards use `h2` after the page `h1`; the long Hot Pink label wraps. Product-wide accessibility work remains open under Phase 6.
+
 ## [0.79.0] - 2026-12-24
 
 Scenes as code you can change: re-recorded rain clip, adaptive GIF palettes, a readable source panel and a fourth orbit scene.

@@ -573,5 +573,15 @@
   <script src="velith.js"></script>
   <script src="primer-theme.js"></script>
   <script>Velith.initTheme();</script>
+  <script>
+  (function () {
+    var root = getComputedStyle(document.documentElement);
+    document.querySelectorAll("[data-token-row]").forEach(function (row) {
+      var name = row.getAttribute("data-token-row");
+      var out = row.querySelector("[data-token-value]");
+      if (out) out.textContent = root.getPropertyValue(name).trim() || "—";
+    });
+  })();
+  </script>
 </body>
 </html>

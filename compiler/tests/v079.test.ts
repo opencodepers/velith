@@ -1,4 +1,4 @@
-// v0.80.0 tests: rain clip re-record and 2% seam limit, adaptive GIF palettes,
+// v0.81.0 tests: rain clip re-record and 2% seam limit, adaptive GIF palettes,
 // read-only source panel, fourth orbit scene and release wiring.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -21,10 +21,10 @@ function ffmpegPath(): string {
     const r = spawnSync(candidate, ["-version"], { stdio: "ignore" });
     if (r.status === 0) return candidate;
   }
-  throw new Error("ffmpeg is required for the v0.80.0 seam test");
+  throw new Error("ffmpeg is required for the v0.81.0 seam test");
 }
 
-test("v0.80.0 rain clip is re-recorded with the current source and the clip check fails above the 2% seam limit", () => {
+test("v0.81.0 rain clip is re-recorded with the current source and the clip check fails above the 2% seam limit", () => {
   const rain = read("demos/studio_rain.vel");
   assert.ok(rain.includes("var b = (7.10 - t) / 0.45"), "rain loop_fade ends at 7.10 s");
   assert.equal(read("docs/demos/studio_rain.vel"), rain, "rain source copy matches");
@@ -115,7 +115,7 @@ test("v0.80.0 rain clip is re-recorded with the current source and the clip chec
   }
 });
 
-test("v0.80.0 adaptive GIF palettes use per-frame median cut with global fallback and keep the smaller file per scene", () => {
+test("v0.81.0 adaptive GIF palettes use per-frame median cut with global fallback and keep the smaller file per scene", () => {
   const html = read("docs/studio.html");
   for (const needle of [
     "function medianCutFramePalette",
@@ -164,7 +164,7 @@ test("v0.80.0 adaptive GIF palettes use per-frame median cut with global fallbac
   assert.ok(gallery().palette.adaptive.includes("median cut"));
 });
 
-test("v0.80.0 source panel reads the real committed .vel files read-only with line numbers, highlighting, Copy and playground run link", () => {
+test("v0.81.0 source panel reads the real committed .vel files read-only with line numbers, highlighting, Copy and playground run link", () => {
   const html = read("docs/studio.html");
   for (const needle of [
     "id=\"st-source-panel\"",
@@ -211,7 +211,7 @@ test("v0.80.0 source panel reads the real committed .vel files read-only with li
     assert.ok(harness.includes(needle), "harness compares the rendered panel with the committed file: " + needle);
 });
 
-test("v0.80.0 fourth scene slow orbit has its own source and wasm and commits real WebM, GIF and stills", () => {
+test("v0.81.0 fourth scene slow orbit has its own source and wasm and commits real WebM, GIF and stills", () => {
   const orbit = read("demos/studio_orbit.vel");
   assert.equal(read("docs/demos/studio_orbit.vel"), orbit, "orbit source copy matches");
   assert.equal(orbit.replace(/\n+$/, "").split("\n").length, 822);
@@ -251,7 +251,7 @@ test("v0.80.0 fourth scene slow orbit has its own source and wasm and commits re
     assert.ok(site.includes(needle), "check_site covers " + needle);
 });
 
-test("v0.80.0 spec, decisions, docs, built data and version are wired", () => {
+test("v0.81.0 spec, decisions, docs, built data and version are wired", () => {
   const spec44 = read("docs/spec/44-running-fixed-point-and-tide.md");
   assert.equal(spec44, read("docs/docs/spec/44-running-fixed-point-and-tide.md"), "spec 44 mirror matches");
   for (const needle of [
@@ -259,7 +259,7 @@ test("v0.80.0 spec, decisions, docs, built data and version are wired", () => {
     "1,663,491 bytes",
     "1,902,440 bytes",
     "814,360 bytes",
-    "44.14 v0.80.0 studio with sound and MP4",
+    "44.15 v0.81.0 proof checker reach and studio canvas hint",
     "211 checks",
     "1,186,296",
     "1,757,444",
@@ -283,19 +283,19 @@ test("v0.80.0 spec, decisions, docs, built data and version are wired", () => {
   const changelog = read("CHANGELOG.md");
   assert.ok(changelog.includes("## [0.80.0] - 2026-12-25") && changelog.includes("1,663,491") && changelog.includes("3,042,936") && changelog.includes("1,649,872"));
   assert.ok(read("README.md").startsWith("# Velith") || read("README.md").includes("# Velith"));
-  assert.ok(read("README.md").includes("## What works today (v0.80.0)") && read("README.md").includes("Scenes as code you can change v0.79.0"));
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.80.0)") && read("PROGRESS.md").includes("v0.79.0 is \"scenes as code you can change\""));
+  assert.ok(read("README.md").includes("## What works today (v0.81.0)") && read("README.md").includes("Scenes as code you can change v0.79.0"));
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.81.0)") && read("PROGRESS.md").includes("v0.79.0 is \"scenes as code you can change\""));
   assert.ok(read("TASKS.md").includes("## Release v0.79.0 Scenes as code you can change"));
   assert.ok(read("scripts/doc_counts.mjs").includes("EXPECTED_NODE_TESTS = 446"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.80.0"') && built.includes('"entryCount": 34'), "built data is 0.80.0 with 34 entries");
-  assert.ok(built.includes("four real Velith scenes") && built.includes("median-cut adaptive palettes") && built.includes("read-only highlighted scene source panel"), "built data studio entry describes v0.80.0");
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.80.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.80.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.80.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.80.0") && read("scripts/install.ps1").includes("0.80.0"));
-  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.80.0"));
+  assert.ok(built.includes('"version": "0.81.0"') && built.includes('"entryCount": 34'), "built data is 0.81.0 with 34 entries");
+  assert.ok(built.includes("four real Velith scenes") && built.includes("median-cut adaptive palettes") && built.includes("read-only highlighted scene source panel"), "built data studio entry describes v0.81.0");
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.81.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.81.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.81.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.81.0") && read("scripts/install.ps1").includes("0.81.0"));
+  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.81.0"));
   for (const page of ["docs/studio.html", "docs/start.html", "docs/studio-gallery.html"])
-    assert.ok(read(page).includes("0.80.0"), page + " is at 0.80.0");
-  assert.ok(gallery().version === "0.80.0" && gallery().entryCount === 4, "studio gallery renders generated 0.80.0 data with four scenes");
+    assert.ok(read(page).includes("0.81.0"), page + " is at 0.81.0");
+  assert.ok(gallery().version === "0.81.0" && gallery().entryCount === 4, "studio gallery renders generated 0.81.0 data with four scenes");
 });
