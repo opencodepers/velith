@@ -992,22 +992,8 @@ export class ProjectAnalysis {
           this.walkPattern(arm.pattern, scrType, arm.pos.offset ?? 0);
           const end = arm.body.endOffset ?? Number.POSITIVE_INFINITY;
           this.pushScope(arm.pos.offset ?? 0, end);
-          const enumInfo = this.result.enums.get(arm.pattern.enumName.name);
-          const variant = enumInfo?.variants.find((v) => v.name === arm.pattern.variant.name);
-          for (let i = 0; i < arm.pattern.bindings.length; i++) {
-            const b = arm.pattern.bindings[i]!;
-            const btype = variant?.fields[i];
-            const target = this.targetForPos(b.pos, b.name.length);
-            if (!target) continue;
-            const hover = `\`\`\`velith\npattern ${b.name}${btype ? `: ${typeText(btype)}` : ""}\n\`\`\``;
-            const binding: BindingInfo = { name: b.name, kind: "pattern", type: btype, hover, target };
-            this.bind(binding, arm.pos.offset ?? 0);
-            if (isRootFile(b.pos.file, this.root)) {
-              const offset = b.pos.offset ?? 0;
-              const len = spanOfIdent(this.source, offset, b.name.length);
-              this.addOccurrence(b.pos.file, offset, offset + len, { target, hover, type: btype });
-            }
-          }
+          this.walkPatternBindings(arm.pattern, arm.pos.offset ?? 0);
+          if (arm.guard) this.walkExpr(arm.guard);
           this.walkExpr(arm.body);
           this.popScope();
         }
@@ -1050,17 +1036,20 @@ export class ProjectAnalysis {
   }
 
   private walkPattern(pattern: Pattern, scrType: Type | undefined, armStart: number): void {
+    if (pattern.kind === "wildcard" || pattern.kind === "binding") return;
     if (!isRootFile(pattern.pos.file, this.root)) return;
-    const enumKey = pattern.enumName.name;
+    const enumKey = this.result.patternEnums.get(pattern) ?? (pattern.enumName ? pattern.enumName.name : (scrType ? (() => { const r = resolveFully(scrType); return r.kind === "Enum" ? r.name : ""; })() : ""));
     const decl = this.typeDecls.get(enumKey);
     const src = this.source;
-    const enumOffset = pattern.enumName.pos.offset ?? 0;
-    const enumLen = spanOfIdent(src, enumOffset, cleanName(enumKey).length);
-    if (decl && pattern.enumName.pos.offset !== pattern.variant.pos.offset) {
-      this.addOccurrence(pattern.enumName.pos.file, enumOffset, enumOffset + enumLen, {
-        target: decl.target,
-        hover: `\`\`\`velith\n${decl.hover}\n\`\`\``,
-      });
+    if (pattern.enumName) {
+      const enumOffset = pattern.enumName.pos.offset ?? 0;
+      const enumLen = spanOfIdent(src, enumOffset, cleanName(pattern.enumName.name).length);
+      if (decl && pattern.enumName.pos.offset !== pattern.variant.pos.offset) {
+        this.addOccurrence(pattern.enumName.pos.file, enumOffset, enumOffset + enumLen, {
+          target: decl.target,
+          hover: `\`\`\`velith\n${decl.hover}\n\`\`\``,
+        });
+      }
     }
     const info = this.result.enums.get(enumKey);
     const variant = info?.variants.find((v) => v.name === pattern.variant.name);
@@ -1077,7 +1066,29 @@ export class ProjectAnalysis {
       }
     }
     this.addOccurrence(pattern.variant.pos.file, vOffset, vOffset + vLen, { target: vtarget, hover });
-    void armStart;
+    for (let i = 0; i < pattern.fields.length; i++) {
+      this.walkPattern(pattern.fields[i]!, variant?.fields[i], armStart);
+    }
+  }
+
+  private walkPatternBindings(pattern: Pattern, armStart: number): void {
+    if (pattern.kind === "wildcard") return;
+    if (pattern.kind === "binding") {
+      const b = pattern.name;
+      const btype = this.result.patternBindings.get(pattern);
+      const target = this.targetForPos(b.pos, b.name.length);
+      if (!target) return;
+      const hover = `\`\`\`velith\npattern ${b.name}${btype ? `: ${typeText(btype)}` : ""}\n\`\`\``;
+      const binding: BindingInfo = { name: b.name, kind: "pattern", type: btype, hover, target };
+      this.bind(binding, armStart);
+      if (isRootFile(b.pos.file, this.root)) {
+        const offset = b.pos.offset ?? 0;
+        const len = spanOfIdent(this.source, offset, b.name.length);
+        this.addOccurrence(b.pos.file, offset, offset + len, { target, hover, type: btype });
+      }
+      return;
+    }
+    for (const f of pattern.fields) this.walkPatternBindings(f, armStart);
   }
 
   private walkFnExpr(e: FnExpr): void {

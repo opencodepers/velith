@@ -430,18 +430,30 @@ function buildIndex(analysis: ProjectAnalysis, overrides?: Map<string, string>):
   };
 
   const patternVariant = (pattern: Pattern): void => {
+    if (pattern.kind !== "variant") return;
     const file = normFile(pattern.variant.pos.file);
     if (isBuiltinFile(file) || isStdFile(file)) return;
     const fd = ensureFile(index, file);
-    const enumName = pattern.enumName.name;
-    const ek = index.enumKeys.get(enumName);
-    if (ek && pattern.enumName.pos.offset !== pattern.variant.pos.offset) {
-      const segs = qualifiedChain(fd.source, pattern.enumName.pos.offset ?? 0);
-      if (segs.length > 1) addUse(file, segs[segs.length - 2]!.offset, ek, "enum");
-      else addUse(file, pattern.enumName.pos.offset ?? 0, ek, "enum");
+    const enumName = pattern.enumName?.name;
+    if (enumName) {
+      const ek = index.enumKeys.get(enumName);
+      if (ek && pattern.enumName!.pos.offset !== pattern.variant.pos.offset) {
+        const segs = qualifiedChain(fd.source, pattern.enumName!.pos.offset ?? 0);
+        if (segs.length > 1) addUse(file, segs[segs.length - 2]!.offset, ek, "enum");
+        else addUse(file, pattern.enumName!.pos.offset ?? 0, ek, "enum");
+      }
+      const vk = index.enumVariantKeys.get(enumName)?.get(pattern.variant.name);
+      if (vk) addUse(file, pattern.variant.pos.offset ?? 0, vk, "variant");
     }
-    const vk = index.enumVariantKeys.get(enumName)?.get(pattern.variant.name);
-    if (vk) addUse(file, pattern.variant.pos.offset ?? 0, vk, "variant");
+    for (const f of pattern.fields) patternVariant(f);
+  };
+
+  const patternBindings = (pattern: Pattern): void => {
+    if (pattern.kind === "binding") {
+      declareLocal(normFile(pattern.name.pos.file), pattern.name.pos.offset ?? 0, "local", pattern.name.name);
+      return;
+    }
+    if (pattern.kind === "variant") for (const f of pattern.fields) patternBindings(f);
   };
 
   const bindPattern = (file: string, pattern: BindPattern): void => {
@@ -648,7 +660,8 @@ function buildIndex(analysis: ProjectAnalysis, overrides?: Map<string, string>):
         for (const arm of e.arms) {
           patternVariant(arm.pattern);
           pushScope();
-          for (const b of arm.pattern.bindings) declareLocal(normFile(b.pos.file), b.pos.offset ?? 0, "local", b.name);
+          patternBindings(arm.pattern);
+          if (arm.guard) walkExpr(file, arm.guard);
           walkExpr(file, arm.body);
           popScope();
         }
@@ -1175,7 +1188,10 @@ function visitExpr(e: Expr, fn: (e: Expr) => void): void {
       return;
     case "match":
       visitExpr(e.scrutinee, fn);
-      for (const arm of e.arms) visitExpr(arm.body, fn);
+      for (const arm of e.arms) {
+        if (arm.guard) visitExpr(arm.guard, fn);
+        visitExpr(arm.body, fn);
+      }
       return;
     case "list":
     case "tuple":

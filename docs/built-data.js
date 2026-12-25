@@ -363,7 +363,7 @@ window.VELITH_BUILT = {
         {
           "label": "examples/server/main.vel (with std/http and std/net)",
           "kind": "Native",
-          "bytes": 375616,
+          "bytes": 371456,
           "artifact": "compiled at build time"
         }
       ],
@@ -417,7 +417,7 @@ window.VELITH_BUILT = {
         {
           "label": "examples/chat-server/main.vel (with std/http and std/ws)",
           "kind": "Native",
-          "bytes": 3037784,
+          "bytes": 3021416,
           "artifact": "compiled at build time"
         },
         {
@@ -946,7 +946,7 @@ window.VELITH_BUILT = {
         {
           "label": "examples/playground/json.vel",
           "kind": "Wasm",
-          "bytes": 33582,
+          "bytes": 34543,
           "artifact": "compiled at build time"
         }
       ],
@@ -979,7 +979,7 @@ window.VELITH_BUILT = {
         {
           "label": "examples/todo/src/main.vel",
           "kind": "Native",
-          "bytes": 104744,
+          "bytes": 104784,
           "artifact": "compiled at build time"
         }
       ],
@@ -1156,13 +1156,13 @@ window.VELITH_BUILT = {
         {
           "label": "examples/learn/07_enums.vel",
           "kind": "Wasm",
-          "bytes": 5701,
+          "bytes": 5800,
           "artifact": "compiled at build time"
         },
         {
           "label": "examples/learn/08_results.vel",
           "kind": "Wasm",
-          "bytes": 5942,
+          "bytes": 6100,
           "artifact": "compiled at build time"
         },
         {
@@ -1192,7 +1192,7 @@ window.VELITH_BUILT = {
         {
           "label": "examples/learn/13_full_program.vel",
           "kind": "Wasm",
-          "bytes": 10130,
+          "bytes": 10249,
           "artifact": "compiled at build time"
         }
       ],
@@ -1304,7 +1304,7 @@ window.VELITH_BUILT = {
         {
           "label": "examples/playground/types.vel",
           "kind": "Wasm",
-          "bytes": 6475,
+          "bytes": 6622,
           "artifact": "compiled at build time"
         },
         {
@@ -1322,19 +1322,19 @@ window.VELITH_BUILT = {
         {
           "label": "examples/playground/json.vel",
           "kind": "Wasm",
-          "bytes": 33582,
+          "bytes": 34543,
           "artifact": "compiled at build time"
         },
         {
           "label": "examples/playground/live.vel",
           "kind": "Wasm",
-          "bytes": 34903,
+          "bytes": 35864,
           "artifact": "compiled at build time"
         },
         {
           "label": "examples/playground/errors.vel",
           "kind": "Wasm",
-          "bytes": 7248,
+          "bytes": 7368,
           "artifact": "compiled at build time"
         },
         {
@@ -1352,7 +1352,7 @@ window.VELITH_BUILT = {
         {
           "label": "examples/playground/sheets.vel",
           "kind": "Wasm",
-          "bytes": 68107,
+          "bytes": 69897,
           "artifact": "compiled at build time with demos/sheets_engine.vel"
         }
       ],

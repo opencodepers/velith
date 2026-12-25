@@ -310,7 +310,9 @@ class LintWalker {
   }
 
   private visitPattern(p: Pattern): void {
-    this.markImport(p.enumName.name);
+    if (p.kind === "wildcard" || p.kind === "binding") return;
+    if (p.enumName) this.markImport(p.enumName.name);
+    for (const f of p.fields) this.visitPattern(f);
   }
 
   private declarePattern(p: BindPattern, reportUnused: boolean): void {
@@ -385,7 +387,7 @@ class LintWalker {
         this.visitExpr(e.scrutinee);
         for (const arm of e.arms) {
           this.visitPattern(arm.pattern);
-          for (const b of arm.pattern.bindings) void b;
+          if (arm.guard) this.visitExpr(arm.guard);
           this.visitExpr(arm.body);
         }
         return;

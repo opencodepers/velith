@@ -517,7 +517,9 @@ class ModuleLoader {
   }
 
   private rewritePattern(p: Pattern, ctx: FileContext): void {
-    p.enumName.name = this.resolveEnumName(p.enumName.name, p.enumName.pos, ctx);
+    if (p.kind === "wildcard" || p.kind === "binding") return;
+    if (p.enumName) p.enumName.name = this.resolveEnumName(p.enumName.name, p.enumName.pos, ctx);
+    for (const f of p.fields) this.rewritePattern(f, ctx);
   }
 
   private rewriteExpr(e: Expr, ctx: FileContext): Expr {
@@ -604,6 +606,7 @@ class ModuleLoader {
         e.scrutinee = this.rewriteExpr(e.scrutinee, ctx);
         for (const arm of e.arms) {
           this.rewritePattern(arm.pattern, ctx);
+          if (arm.guard) arm.guard = this.rewriteExpr(arm.guard, ctx);
           arm.body = this.rewriteExpr(arm.body, ctx);
         }
         return e;

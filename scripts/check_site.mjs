@@ -1790,7 +1790,7 @@ ok(readmeText.includes("examples/treefold.vel") && readmeText.includes("tree siz
 for (const needle of ["https://opencodepers.github.io/velith/playground.html", "https://opencodepers.github.io/velith/learn.html", "scripts/install.sh | bash"]) {
   ok(readmeText.includes(needle), "README.md", "README Try it section is missing " + needle);
 }
-for (const needle of ["no general enum induction", "no nested patterns or wildcards", "no sorted-list theorem", "phone, screen-reader, hardware-GPU and macOS checks are not done"]) {
+for (const needle of ["no general enum induction", "guard-dependent reachability is not decided statically", "no sorted-list theorem", "phone, screen-reader, hardware-GPU and macOS checks are not done"]) {
   ok(readmeFlat.includes(needle), "README.md", "README status limits are missing " + needle);
 }
 for (const rel of ["docs/spec/40-primer.md", "docs/vendor/README.md"]) {
