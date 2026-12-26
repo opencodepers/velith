@@ -228,7 +228,7 @@ test("v0.82.0 spec, decisions, docs and version are wired", () => {
     assert.ok(read(page).includes("v0.82.0"), page + " mentions v0.82.0");
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"));
   assert.ok(read("TASKS.md").includes("Release v0.82.0"));
-  assert.ok(read("README.md").includes("## What works today (v0.82.0)"));
+  assert.ok(read("README.md").includes("## What works today (v0.84.0)"));
   assert.ok(read("CHANGELOG.md").includes("studio.html") && read("CHANGELOG.md").includes("Animation studio"));
   const index = read("docs/index.html");
   assert.ok(index.includes('href="studio.html"'), "index rail/footer links the studio");
@@ -237,13 +237,13 @@ test("v0.82.0 spec, decisions, docs and version are wired", () => {
   assert.ok(read("docs/editors.html").includes("v0.82.0"));
   const built = read("docs/built-data.js");
   assert.ok(
-    built.includes('"version": "0.83.0"') && built.includes('"entryCount": 34'),
+    built.includes('"version": "0.84.0"') && built.includes('"entryCount": 34'),
     "built data is 0.82.0 with 34 entries",
   );
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.83.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.83.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.83.0") && read("scripts/install.ps1").includes("0.83.0"));
-  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.83.0"));
-  assert.ok(read("tools/webgl-check.mjs").includes('version: "0.83.0"'));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.84.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.84.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.84.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.84.0") && read("scripts/install.ps1").includes("0.84.0"));
+  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.84.0"));
+  assert.ok(read("tools/webgl-check.mjs").includes('version: "0.84.0"'));
 });

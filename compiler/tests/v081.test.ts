@@ -18,8 +18,8 @@ function run(args: string[]) {
 
 test("v0.81 widened kernel checks Bool, Int and Tree lemmas and the wallet example", () => {
   const checked = provePaths([join(root, "stdlib/wideproof.vel"), join(root, "examples/walletproof.vel")]);
-  assert.equal(checked.theorems.length, 13);
-  assert.equal(checked.totalSteps, 73);
+  assert.equal(checked.theorems.length, 14);
+  assert.equal(checked.totalSteps, 86);
   const names = checked.theorems.map((t) => t.name);
   for (const n of [
     "wide_not_not",
@@ -38,7 +38,7 @@ test("v0.81 widened kernel checks Bool, Int and Tree lemmas and the wallet examp
   }
   const human = run(["prove", "../stdlib/wideproof.vel", "../examples/walletproof.vel"]);
   assert.equal(human.status, 0, human.stderr);
-  assert.match(human.stdout, /checked 13 theorem\(s\), 73 step\(s\)/);
+  assert.match(human.stdout, /checked 14 theorem\(s\), 86 step\(s\)/);
 });
 
 test("v0.81 new proof rules reject false claims with the right error", () => {
@@ -86,7 +86,7 @@ test("v0.81 new proof rules reject false claims with the right error", () => {
 test("v0.81 explanations for the widened proofs and wallet stay in sync", () => {
   const wide = run(["explain", "--check", "../stdlib/wideproof.vel"]);
   assert.equal(wide.status, 0, wide.stderr);
-  assert.match(wide.stdout, /wideproof\.explain\.txt: 109 claims, 10 theorem\(s\)/);
+  assert.match(wide.stdout, /wideproof\.explain\.txt: 125 claims, 11 theorem\(s\)/);
   const wallet = run(["explain", "--check", "../examples/walletproof.vel"]);
   assert.equal(wallet.status, 0, wallet.stderr);
   assert.match(wallet.stdout, /walletproof\.explain\.txt: 21 claims, 3 theorem\(s\)/);
@@ -122,7 +122,7 @@ test("v0.81 docs and studio hint record the widened universe and live canvas siz
   const spec = read("docs/spec/38-proofs.md");
   const mirror = read("docs/docs/spec/38-proofs.md");
   assert.equal(spec, mirror);
-  for (const needle of ["Bool", "Int", "Tree", "bool_cases", "tree_induction", "wideproof.vel", "walletproof.vel", "stdlib/wideproof.explain.txt", "walletproof.explain.txt", "73 steps"]) {
+  for (const needle of ["Bool", "Int", "Tree", "bool_cases", "tree_induction", "wideproof.vel", "walletproof.vel", "stdlib/wideproof.explain.txt", "walletproof.explain.txt", "86 steps"]) {
     assert.ok(spec.includes(needle), `spec 38 mentions ${needle}`);
   }
   const html = read("docs/proofs.html");

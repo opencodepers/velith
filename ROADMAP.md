@@ -36,4 +36,12 @@ phases.
 - A release is made only when CI passes.
 - Unfinished features are marked experimental in the release notes.
 
+Recent release: **v0.84.0 (26 December 2026)** makes `Int` arithmetic always
+checked on C and Wasm (`E0330` overflow, `E0331` divide/remainder by zero, no
+fast-wrap mode), publishes a 4096-frame recursion limit (`E0332`) below the
+measured WebAssembly stack crash, and adds `int_induction` to the proof
+checker with the checked theorem `wide_int_add_comm`. Spec chapter 46.
+Next: `pub` visibility, a debugger, more standard library and a sorted-list
+proof.
+
 See [CHANGELOG.md](CHANGELOG.md) for released changes.

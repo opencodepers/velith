@@ -502,6 +502,26 @@
         if (typeof console !== "undefined" && console.error) console.error(text);
         throw new Error(text);
       },
+      arith_fail: function (kind, line, filePtr) {
+        var where = readString(filePtr) + ":" + String(line);
+        var messages = {
+          0: "error[E0330]: integer overflow: Int addition result does not fit in the signed 64-bit range at " + where,
+          1: "error[E0330]: integer overflow: Int subtraction result does not fit in the signed 64-bit range at " + where,
+          2: "error[E0330]: integer overflow: Int multiplication result does not fit in the signed 64-bit range at " + where,
+          3: "error[E0330]: integer overflow: Int negation result does not fit in the signed 64-bit range at " + where,
+          4: "error[E0331]: integer division by zero at " + where,
+          5: "error[E0331]: integer remainder by zero at " + where,
+          6: "error[E0330]: integer overflow: Int division result does not fit in the signed 64-bit range at " + where
+        };
+        var text = messages[kind] || ("runtime error: unknown arithmetic failure at " + where);
+        if (typeof console !== "undefined" && console.error) console.error(text);
+        throw new Error(text);
+      },
+      recursion_fail: function (line, filePtr) {
+        var text = "error[E0332]: recursion limit exceeded: maximum call depth is 4096 frames at " + readString(filePtr) + ":" + String(line);
+        if (typeof console !== "undefined" && console.error) console.error(text);
+        throw new Error(text);
+      },
       list_oob: function (index, length) {
         var text = "runtime error: list index " + String(index) + " is out of range (length " + String(length) + ")";
         if (typeof console !== "undefined" && console.error) console.error(text);

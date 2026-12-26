@@ -245,7 +245,8 @@ a method reference such as `counter.add`, or a built-in such as `hash` or
 callee expressions like `fs[0](7)`, `box.f(4)` and `map.get_or(k, f)(x)`.
 Anonymous functions capture outer locals by value. Generic functions as
 values and non-function calls give clear errors (E0326/E0304). Recursive
-nested functions may capture outer values.
+nested functions may capture outer values, and recursion stops at the
+published 4096-frame limit with error `E0332` (chapter 46).
 
 ### String interpolation
 
@@ -480,10 +481,17 @@ Rules:
 - `%` takes two `Int` values.
 - `/` on `Int` truncates toward zero: `7 / 2` is `3`, `-7 / 2` is `-3`.
 - `%` has the sign of the dividend: `-7 % 2` is `-1`.
-- `Int` is 64-bit two's complement. Arithmetic overflow wraps around
-  (for example `9223372036854775807 + 1` is `-9223372036854775808`).
-- Division or remainder by zero on `Int` stops the program with a runtime
-  error. `Float` follows IEEE 754: division by zero gives infinity or NaN.
+- `Int` is 64-bit two's complement, and arithmetic is **always checked**
+  (v0.84): `+`, `-`, `*`, `/`, `%` and unary `-` stop with `E0330` when the
+  result does not fit (for example `9223372036854775807 + 1`,
+  `-9223372036854775807 - 2`, `3037000500 * 3037000500`, `MIN / -1` and
+  `-MIN`). There is no wrapping fast mode. `MIN % -1` is `0`.
+- Division or remainder by zero on `Int` stops with `E0331` (`integer
+  division by zero` / `integer remainder by zero`). `Float` follows IEEE 754:
+  division by zero gives infinity or NaN.
+- Recursion is limited to 4096 active user calls including `main` (v0.84);
+  the next call stops with `E0332` and the message says the limit
+  (`maximum call depth is 4096 frames`). See chapter 46.
 - A `Float` literal always has a `.` or an exponent: `1.5`, `2.0e3`.
 - `&&` and `||` do not evaluate the right side when the result is already
   known.

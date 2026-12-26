@@ -502,21 +502,74 @@ static void vel_panic(const char* msg) {
     exit(1);
 }
 
-static int64_t vel_idiv(int64_t a, int64_t b) {
+#define VEL_RECURSION_LIMIT 4096
+static int64_t vel_call_depth = 0;
+
+static void vel_recursion_fail(int64_t line, const char* file) {
+    fprintf(stderr, "error[E0332]: recursion limit exceeded: maximum call depth is %d frames at %s:%" PRId64 "\\n", VEL_RECURSION_LIMIT, file, line);
+    exit(1);
+}
+
+static void vel_call_enter(int64_t line, const char* file) {
+    if (vel_call_depth >= VEL_RECURSION_LIMIT) {
+        vel_recursion_fail(line, file);
+    }
+    vel_call_depth += 1;
+}
+
+static void vel_call_leave(void) {
+    vel_call_depth -= 1;
+}
+
+static void vel_arith_fail(const char* code, const char* msg, int64_t line, const char* file) {
+    fprintf(stderr, "%s: %s at %s:%" PRId64 "\\n", code, msg, file, line);
+    exit(1);
+}
+
+static int64_t vel_iadd(int64_t a, int64_t b, int64_t line, const char* file) {
+    int64_t r;
+    if (__builtin_add_overflow(a, b, &r)) {
+        vel_arith_fail("error[E0330]", "integer overflow: Int addition result does not fit in the signed 64-bit range", line, file);
+    }
+    return r;
+}
+
+static int64_t vel_isub(int64_t a, int64_t b, int64_t line, const char* file) {
+    int64_t r;
+    if (__builtin_sub_overflow(a, b, &r)) {
+        vel_arith_fail("error[E0330]", "integer overflow: Int subtraction result does not fit in the signed 64-bit range", line, file);
+    }
+    return r;
+}
+
+static int64_t vel_imul(int64_t a, int64_t b, int64_t line, const char* file) {
+    int64_t r;
+    if (__builtin_mul_overflow(a, b, &r)) {
+        vel_arith_fail("error[E0330]", "integer overflow: Int multiplication result does not fit in the signed 64-bit range", line, file);
+    }
+    return r;
+}
+
+static int64_t vel_ineg(int64_t a, int64_t line, const char* file) {
+    if (a == INT64_MIN) {
+        vel_arith_fail("error[E0330]", "integer overflow: Int negation result does not fit in the signed 64-bit range", line, file);
+    }
+    return -a;
+}
+
+static int64_t vel_idiv(int64_t a, int64_t b, int64_t line, const char* file) {
     if (b == 0) {
-        fputs("runtime error: division by zero\\n", stderr);
-        exit(1);
+        vel_arith_fail("error[E0331]", "integer division by zero", line, file);
     }
     if (a == INT64_MIN && b == -1) {
-        return INT64_MIN;
+        vel_arith_fail("error[E0330]", "integer overflow: Int division result does not fit in the signed 64-bit range", line, file);
     }
     return a / b;
 }
 
-static int64_t vel_irem(int64_t a, int64_t b) {
+static int64_t vel_irem(int64_t a, int64_t b, int64_t line, const char* file) {
     if (b == 0) {
-        fputs("runtime error: remainder by zero\\n", stderr);
-        exit(1);
+        vel_arith_fail("error[E0331]", "integer remainder by zero", line, file);
     }
     if (a == INT64_MIN && b == -1) {
         return 0;

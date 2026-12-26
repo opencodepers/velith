@@ -125,6 +125,25 @@ must be a `String` (E0301 otherwise) and exactly one argument is required
 - `unwrap` and `expect` are lowered in the IR builder to an ordinary `match`
   with a `panic` arm, so both back ends share one implementation.
 
+## Runtime arithmetic and recursion errors (v0.84)
+
+Checked `Int` arithmetic and the recursion guard stop the program with a
+named error that carries a code, a message, a file and a line, in the same
+shape on native C and Wasm:
+
+| Code | Message shape | Trigger |
+| --- | --- | --- |
+| `E0330` | `error[E0330]: integer overflow: Int <addition|subtraction|multiplication|negation|division> result does not fit in the signed 64-bit range at FILE:LINE` | `+`, `-`, `*`, `/`, unary `-` out of signed 64-bit range, including `MIN / -1` and unary `-MIN` |
+| `E0331` | `error[E0331]: integer division by zero at FILE:LINE` or `error[E0331]: integer remainder by zero at FILE:LINE` | `Int` `/` or `%` with zero divisor |
+| `E0332` | `error[E0332]: recursion limit exceeded: maximum call depth is 4096 frames at FILE:LINE` | a 4097th active user call (including `main`); `FILE:LINE` is the callee declaration line |
+
+On C the helper prints to standard error and exits 1. On Wasm the generated
+code calls imported `env.arith_fail(kind, line, file)` or
+`env.recursion_fail(line, file)` and traps; the Node driver and browser
+loader turn that into a thrown error with the same message text. There is no
+wrapping arithmetic and no fast-wrap mode (chapter 46). `Float` division by
+zero remains IEEE 754 infinity/NaN.
+
 ## Fallible standard library calls
 
 The old "stop the program" versions are replaced by `Result` returns. The
