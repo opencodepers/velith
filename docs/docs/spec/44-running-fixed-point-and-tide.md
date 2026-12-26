@@ -425,4 +425,4 @@ depth and huge-frame stack safety are unverified; sorted-list theorem and
 general enum induction remain unproved. Version 0.84.0 is wired across
 `compiler/package.json`, `compiler/src/driver.ts`, `editors/vscode/package.json`,
 install scripts, `tools/webgl-check.mjs` and generated data; spec 02/03/16/38/44/46
-plus mirrors; DECISIONS D-0186; README, PROGRESS, TASKS and CHANGELOG.
+plus mirrors; DECISIONS D-0189; README, PROGRESS, TASKS and CHANGELOG.

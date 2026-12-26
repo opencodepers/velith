@@ -80,7 +80,7 @@ test("v0.61 fixed-size signed audit witness, witness proofs, server fields and s
   }
 
   const counts = read("scripts/doc_counts.mjs");
-  assert.ok(counts.includes("EXPECTED_SUITE_CHECKS") && counts.includes("EXPECTED_NODE_TESTS = 446"));
+  assert.ok(counts.includes("EXPECTED_SUITE_CHECKS") && counts.includes("EXPECTED_NODE_TESTS = 476"));
   assert.ok(testAnchor.includes("EXPECTED_SUITE_CHECKS"), "test_anchor reads shared doc counts");
   const checkSite = read("scripts/check_site.mjs");
   for (const needle of ["EXPECTED_SUITE_CHECKS", "stale count for test:", "all record hashes", "sweep"]) {
@@ -123,7 +123,7 @@ test("v0.61 fixed-size signed audit witness, witness proofs, server fields and s
     'id="witness"',
     "holder can withhold",
     "not localization",
-    "0.82.0",
+    "0.83.0",
   ]) {
     assert.ok(anchorsHtml.includes(needle), `anchors.html covers ${needle}`);
   }

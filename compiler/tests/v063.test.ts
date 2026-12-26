@@ -113,12 +113,12 @@ test("v0.63 workspace symbols, quick fixes, inlay hints, VS Code providers and d
   const counts = read("scripts/doc_counts.mjs");
   assert.ok(counts.includes("lsp: 203"), "doc_counts has lsp 203");
   assert.ok(counts.includes("anchor: 358"), "doc_counts has anchor 358");
-  assert.ok(counts.includes("EXPECTED_NODE_TESTS = 446"), "doc_counts has node tests 358");
+  assert.ok(counts.includes("EXPECTED_NODE_TESTS = 476"), "doc_counts has node tests 358");
 
   // editors page examples and honest open list
   const editors = read("docs/editors.html");
   for (const needle of [
-    "v0.82.0",
+    "v0.83.0",
     "workspace/symbol",
     "textDocument/codeAction",
     "textDocument/inlayHint",

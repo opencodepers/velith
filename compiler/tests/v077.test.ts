@@ -165,7 +165,7 @@ test("v0.82.0 crashed-turn fixes are in place with real regression counts", () =
   assert.equal((hardening.match(/connection: "close"/g) || []).length, 2, "both hardening fetch helpers send connection close");
   const counts = read("scripts/doc_counts.mjs");
   assert.ok(counts.includes("dkim: 143,"), "dkim expected checks are 143");
-  assert.ok(counts.includes("EXPECTED_NODE_TESTS = 446"), "node test count is 446");
+  assert.ok(counts.includes("EXPECTED_NODE_TESTS = 476"), "node test count is 446");
   for (const rel of ["docs/email.html", "docs/spec/30-dkim-suppression.md", "docs/docs/spec/30-dkim-suppression.md", "docs/spec/31-rsa-signing.md", "docs/docs/spec/31-rsa-signing.md"])
     assert.ok(read(rel).includes("143 checks"), rel + " names 143 dkim checks");
   const tasks = read("TASKS.md");
@@ -211,7 +211,7 @@ test("v0.82.0 spec, decisions, docs and version are wired", () => {
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"));
   assert.ok(read("TASKS.md").includes("## Release v0.79.0 Scenes as code you can change"));
   assert.ok(read("docs/index.html").includes("cold night rain") && read("docs/index.html").includes("WebM"));
-  assert.ok(read("docs/start.html").includes("v0.82.0"));
+  assert.ok(read("docs/start.html").includes("v0.83.0"));
   const built = read("docs/built-data.js");
   assert.ok(built.includes('"version": "0.84.0"') && built.includes('"entryCount": 34'));
   assert.equal(JSON.parse(read("compiler/package.json")).version, "0.84.0");

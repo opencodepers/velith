@@ -2,7 +2,7 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
-## D-0186: Checked Int arithmetic, 4096-frame recursion limit and Int induction (v0.84.0)
+## D-0189: Checked Int arithmetic, 4096-frame recursion limit and Int induction (v0.84.0)
 
 Date: 2026-12-26. Status: accepted. Spec in `docs/spec/46-checked-integers-recursion-and-int-induction.md`.
 
@@ -29,6 +29,33 @@ Date: 2026-12-26. Status: accepted. Spec in `docs/spec/46-checked-integers-recur
   sums normalize to ordered terms plus one constant so `subst` can carry both
   steps, without adding an axiom or a trusted hole. `wide_int_add_comm` passes
   in 13 steps; sorted lists and general enum induction stay out of scope.
+
+## D-0188: Phone hero line boxes fit and the bottom rail stays on one line (docs site fit-and-finish, 2026-12-26)
+
+Date: 2026-12-26. Status: accepted.
+
+- **Line boxes at least 1.0em.** `.hero h1` and `.hero-tag` were `/.78` and `/.92`; the tall all-caps Space Grotesk glyphs were taller than those line boxes, and at 390 px the two-line `BEYOND THE / SYNTAX.` ran into the paragraph below. Both now use `/1` line-height (`1.0em` at every width), and the `.hero-rise` boxes hold the full glyphs without clipping.
+- **Desktop glyphs keep their place.** The larger line boxes would have moved the 1440 px headline up by about 27 px. A `@media (min-width:821px)` rule adds `position:relative;top:.11em` to `.hero h1` and `top:.1em` to `.hero-tag`, restoring the previous glyph positions without changing the layout boxes or the desktop design.
+- **One-line phone rail.** At 820 px and below `.hero-foot` gets `gap:10px;flex-wrap:nowrap;white-space:nowrap` and its direct children are nowrap. At 480 px and below the rail font size is `clamp(7px,2.2vw,9px)`, letter-spacing `.12em` and gap `8px`; the middle label hides at 560 px and below. This fits `NATIVE C · WEBASSEMBLY · PROOFS` and `SCROLL TO EXPLORE` on one line at 320, 360, 390, 414 and 768 px, so the rail stays fully inside the fold.
+- **Guarded in the visual check.** `tools/webgl-check.mjs` now runs `heroLayoutTest` at 360, 390, 414, 768 and 1440 px in reduced-motion mode and fails the harness when a display line-height is under 1.0em, any hero block overlaps another, a `.hero-rise` clips, any block leaves the viewport/fold, a rail item wraps or leaves the rail, rail items overlap, or the page scrolls sideways. `report.heroLayout.status` is part of the harness `allPass` gate. `scripts/check_site.mjs` statically guards the new `home.css` rules and the harness wiring.
+- **Checked locally.** The preview browser at 320, 360, 390, 414, 768, 821, 1024 and 1440 px measured line-height ratio 1.00 for both display blocks, zero overlaps, zero clipped blocks, every rail item on one line, and `scrollWidth === clientWidth`; after screenshots at 390 and 1440 px were viewed and the desktop hero text matches the before screenshot. Playwright was not installed in this VM, so `tools/webgl-check.mjs` itself was syntax-checked and its measurements were reproduced in the preview browser instead of running the harness.
+
+## D-0187: Launch Llama directory badge lives once in the home footer (docs site, 2026-12-26)
+
+Date: 2026-12-26. Status: accepted.
+
+- **One quiet placement.** The badge and its Launch MCP caption sit once, in the home page footer brand column under the description, so no other page or footer changes.
+- **Fixed image, site-styled wrapper.** The linked image keeps its original source, alt text and exact 200x52 size with no filter or recolour. Inline snippet styles move into `docs/home.css` using existing spacing and colour tokens, so the caption matches the footer's muted mono style and the inline-style and colour-literal guards stay green.
+- **Guarded once.** `scripts/check_site.mjs` walks every `docs/*.html` page and requires exactly one badge link and image, the `noopener noreferrer` new-tab links and the fixed-size CSS. Local browser checks at 320 and 1440 px showed the badge at 200x52, no horizontal overflow and no console errors. No release labels or other site text changed.
+
+## D-0186: Enums guide documents v0.83 match patterns and site labels move to v0.83.0 (docs site v0.83.0)
+
+Date: 2026-12-25. Status: accepted.
+
+- **Two stale claims fixed, not hidden.** `docs/language-enums.html` removes the "guards, nested patterns and `_` wildcards are not supported yet" limits section and replaces it with sections for wildcards, nested patterns, guards, the new pattern errors (E0322 nested witness and guard-only coverage, E0315 duplicate binding, E0301 non-Bool guard), the runtime `panic: no match arm matched` safety net and the honest limit that guard reachability is not decided statically. The three new examples are complete programs with real compiler output and use the shared `docs/runnable.js` pattern. `docs/proofs.html` replaces the stale no-guards/no-nested-patterns statement and records that the proof bridge rejects guarded arms with P013.
+- **The browser bundle is rebuilt, not patched.** `docs/playground-compiler.js` is rebuilt from the v0.83.0 compiler with `scripts/build_playground.mjs`; the page proved it by compiling and running a nested-pattern-plus-guard program with output `big pair 11`, `zero-left`, `node 3`, `leaf`, and `check_site` compiles and runs all three new examples with the shipped bundle.
+- **One version source, now v0.83.0.** `docs/site-version.js` sets `VERSION` and `SITE_RELEASE` to 0.83.0. Every current release label in `docs/*.html` (54 `data-velith-version` labels, kickers, meta descriptions, protected-now tables, install links), spec 40/45 and the README status header read v0.83.0; historical v0.82 prose stays historical. `scripts/check_site.mjs` sets `SITE_RELEASE` to 0.83.0, guards the new page text and stale phrases, and `scripts/doc_counts.mjs` updates the Node test total to 472.
+- **Honest limit on the runtime panic.** The checker rejects non-exhaustive source matches, so `panic: no match arm matched` is a back-end safety net; the page says so plainly and the v0.83 compiler test exercises it by removing arms from valid IR.
 
 ## D-0185: Core language guides run their shown examples (docs site, 2026-12-25)
 

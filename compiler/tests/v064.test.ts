@@ -114,7 +114,7 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
   // canvas docs page and spec mirror
   const canvasHtml = read("docs/canvas.html");
   for (const needle of [
-    "Canvas and animation", "v0.82.0", "web::canvas", "canvas_resize", "animation_start",
+    "Canvas and animation", "v0.83.0", "web::canvas", "canvas_resize", "animation_start",
     "frame_elapsed", "frame_count", "blit_pixels", "read_pixels", "E0401",
     "No WebGL", "no shaders", "no offscreen workers", "no audio", "what is not done yet",
     "demos/flow.vel", "418 drawing operations", "16.3 ms", "17 ms", "59 fps", "style.css", 'class="rail"',
@@ -145,7 +145,7 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
     assert.ok(demoChecks.includes(needle), `check_demos.mjs contains ${needle}`);
   }
   assert.ok(demoChecks.includes("EXPECTED_SUITE_CHECKS") && read("scripts/doc_counts.mjs").includes("demos: 1471"));
-  assert.equal(readFileSync(new URL("../../scripts/doc_counts.mjs", import.meta.url), "utf8").includes("EXPECTED_NODE_TESTS = 446"), true);
+  assert.equal(readFileSync(new URL("../../scripts/doc_counts.mjs", import.meta.url), "utf8").includes("EXPECTED_NODE_TESTS = 476"), true);
 
   // benchmarks: eight tasks, identical outputs, graphics tasks present, Wasm ran
   const benchSrc = read("docs/benchmarks-data.js");
@@ -180,7 +180,7 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
   // docs, decisions, counts, gallery
   for (const file of ["README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
     const text = read(file);
-    assert.ok(text.includes("v0.82.0") || text.includes("0.82.0"), `${file} mentions 0.82.0`);
+    assert.ok(text.includes("v0.83.0") || text.includes("0.83.0"), `${file} mentions 0.83.0`);
   }
   assert.ok(read("DECISIONS.md").includes("D-0119") && read("DECISIONS.md").includes("D-0120"));
   assert.ok(read("CHANGELOG.md").includes("## [0.82.0] - 2026-12-25"));

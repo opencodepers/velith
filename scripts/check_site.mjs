@@ -220,7 +220,7 @@ const VENDOR_FILES = [
   "LICENSE.primer-primitives", "LICENSE.primer-css", "LICENSE.primer-view-components", "octicons/LICENSE", "README.md",
 ];
 const VENDOR_VERSIONS = { primitives: "11.10.1", css: "22.3.5", viewComponents: "0.54.0", octicons: "19.44.0" };
-const SITE_RELEASE = "0.82.0";
+const SITE_RELEASE = "0.83.0";
 const HOME_PALETTE = ["#08090B", "#17191E", "#292D34", "#B9BEC8", "#F1F3F7", "#FF5C9A"];
 const ALLOWED_SITE_HEX = new Set([
   ...HOME_PALETTE, "#E9E6DE",
@@ -352,6 +352,13 @@ ok(homeHero.includes("makeHazeBackdrop") && homeHero.includes("AdditiveBlending"
 ok(homeHero.includes("if (refractTick % 10 === 0)") && homeHero.includes("if (slowRun >= 2)"), "docs/home-hero.js", "hero refraction refresh or slow-window guard is missing");
 ok((homeHero.match(/DirectionalLight/g) || []).length === 1 && !homeHero.includes("HemisphereLight") && homeHero.includes("PlaneGeometry(42, 42)"), "docs/home-hero.js", "hero light or geometry cut is missing");
 ok(homeHero.includes("paused: false") && homeHero.includes("if (!heroVisible || document.hidden)"), "docs/home-hero.js", "hero off-screen pause flag is missing");
+// 2026-12-26 phone hero fit: all-caps display line boxes are at least 1.0em, desktop glyphs keep their old position and the phone rail stays on one line.
+ok(/\.hero h1\{[^}]*font:700 clamp\(5\.1rem,17\.4vw,15\.6rem\)\/1 var\(--fd\)/.test(homeCss), "docs/home.css", "hero headline line-height is below 1.0em");
+ok(/\.hero-tag\{[^}]*font:500 clamp\(1\.55rem,3\.55vw,3\.85rem\)\/1 var\(--fd\)/.test(homeCss), "docs/home.css", "hero display tag line-height is below 1.0em");
+ok(/\.hero h1\{position:relative;top:\.11em\}/.test(homeCss) && /\.hero-tag\{position:relative;top:\.1em\}/.test(homeCss), "docs/home.css", "desktop hero glyph offset for the 1.0em line boxes is missing");
+ok(/\.hero-foot\{[^}]*gap:10px;flex-wrap:nowrap;white-space:nowrap\}/.test(homeCss) && homeCss.includes(".hero-foot>span,.hero-foot>a{white-space:nowrap}") && /\.hero-foot\{font-size:clamp\(7px,2\.2vw,9px\);letter-spacing:\.12em;gap:var\(--v-space-2\)\}/.test(homeCss), "docs/home.css", "phone hero bottom rail rules missing or can wrap");
+const webglCheck = fs.readFileSync(path.join("tools", "webgl-check.mjs"), "utf8");
+ok(webglCheck.includes("async function heroLayoutTest") && webglCheck.includes("heroLayoutTest(browser, base)") && webglCheck.includes("headline line-height is at least 1.0em") && webglCheck.includes("no hero block overlaps another block") && webglCheck.includes("bottom rail items stay on one line") && webglCheck.includes("report.heroLayout.status === \"PASS\""), "tools/webgl-check.mjs", "browser hero overlap and rail guard is missing or not in the build gate");
 ok(homeCore.includes(".stage-video[data-src]") && homeCore.includes("ioClip") && homeCore.includes("else en.target.pause()"), "docs/home-core.js", "staged clips are not gated on visibility");
 ok(css.includes("--accent: var(--fgColor-accent)"), "docs/style.css", "legacy --accent alias should resolve to the Primer accent token");
 ok(/@media \(prefers-reduced-motion:reduce\)/.test(css), "docs/style.css", "reduced-motion guard missing");
@@ -667,9 +674,10 @@ ok(treefoldText.includes("enum Tree") && treefoldText.includes("Node(Int, Tree, 
 const enumPage = fs.readFileSync(path.join(docs, "language-enums.html"), "utf8");
 ok(enumPage.includes("data-velith-version") && enumPage.includes("enum Shape") && enumPage.includes("enum Tree") && enumPage.includes("enum A {") && enumPage.includes("Node(Int, Tree, Tree)"), "docs/language-enums.html", "enums guide is missing the plain, recursive or mutual enum examples");
 ok(enumPage.includes("tree size 4 fold 10 mirrored fold 10") && enumPage.includes("examples/treefold.vel") && enumPage.includes("tree_mirror") && enumPage.includes("id=\"enum-source\""), "docs/language-enums.html", "enums guide does not show the real treefold.vel program and output");
-for (const needle of ["E0322", "E0301", "`match` does not cover `Tree::Node`", "pattern `Colour::Red` does not match an enum of type `Tree`", "pattern `Tree::Node` needs 3 bindings, but 2 were given", "type mismatch: expected `Int`, found `String`", "all arms of a `match` must have the same type", "Since v0.83, guards, nested patterns and <code>_</code> wildcards are supported.", "4096 active user calls"]) {
-  ok(enumPage.includes(needle), "docs/language-enums.html", "enums guide is missing the real error text or limit: " + needle);
+for (const needle of ["E0322", "E0301", "E0315", "`match` does not cover `Tree::Node`", "pattern `Colour::Red` does not match an enum of type `Tree`", "pattern `Tree::Node` needs 3 bindings, but 2 were given", "type mismatch: expected `Int`, found `String`", "all arms of a `match` must have the same type", "`match` does not cover `Tree::Node(_, Tree::Node(_, _, _), _)`", "binding `x` is given more than once", "type mismatch: expected `Bool`, found `Int`", "a match guard must be `Bool`", "panic: no match arm matched", "Guard reachability is not decided statically.", "wildcards", "nested payload patterns", "Pattern if cond", "P013", "4096 active user calls", "E0330", "E0332"]) {
+  ok(enumPage.includes(needle), "docs/language-enums.html", "enums guide is missing the real pattern error text or limit: " + needle);
 }
+ok(!enumPage.includes("Guards, nested patterns and <code>_</code> wildcards are not supported yet.") && !/not supported yet/i.test(enumPage), "docs/language-enums.html", "enums guide still carries the stale not-supported limits text");
 ok(enumPage.includes('id="enum-run"') && enumPage.includes("VelithPlayground.compileProject") && enumPage.includes("Velith.instantiate") && enumPage.includes('src="playground-compiler.js"') && enumPage.includes('src="velith.js"'), "docs/language-enums.html", "enums guide Run button is not wired to the real browser compiler and Wasm loader");
 ok(enumPage.includes("playground.html?preset=treefold&amp;run=1") && /treefold/.test(fs.readFileSync("scripts/build_playground.mjs", "utf8")), "docs/language-enums.html", "enums guide does not link the treefold playground preset");
 ok(/href="language-enums\.html"/.test(fs.readFileSync(path.join(docs, "index.html"), "utf8")), "docs/index.html", "language footer or page list does not link language-enums.html");
@@ -696,7 +704,7 @@ const badExample = runnableCtx.VelithPlayground.compileProject([{ name: "main.ve
 const badMessage = runnableCtx.VelithRunnable.formatCompileError(badExample, "main.vel");
 ok(badExample.ok === false && badMessage.short.includes("Compile failed") && badMessage.short.includes("E0301") && badMessage.short.includes("main.vel:2"), "docs/runnable.js", "compile error message does not name the error code and line: " + badMessage.short);
 ok(badMessage.text.includes("error[E0301]"), "docs/runnable.js", "compile error output does not include the full compiler diagnostic");
-for (const { name, count } of [{ name: "errors.html", count: 6 }, { name: "language-v019.html", count: 5 }]) {
+for (const { name, count } of [{ name: "errors.html", count: 6 }, { name: "language-v019.html", count: 5 }, { name: "language-enums.html", count: 3 }]) {
   const html = fs.readFileSync(path.join(docs, name), "utf8");
   for (const script of ["playground-compiler.js", "velith.js", "runnable.js"]) {
     ok(new RegExp('<script src="' + script.replace(/\./g, "\\.") + '"></script>').test(html), name, "runnable guide does not load " + script);
@@ -749,7 +757,9 @@ ok(wideproofText.includes("forall b: Bool. not(not(b)) == b") && wideproofText.i
 ok(walletproofText.includes("wallet_roundtrip_restores") && walletproofText.includes("wallet start") , "examples/walletproof.vel", "wallet proof example is missing");
 const proofsHtml = fs.readFileSync(path.join(docs, "proofs.html"), "utf8");
 ok(proofsHtml.includes("v0.81.0") && proofsHtml.includes("bool_cases") && proofsHtml.includes("tree_induction") && proofsHtml.includes("walletproof.vel") && proofsHtml.includes("wideproof.vel") && proofsHtml.includes("stdlib/wideproof.explain.txt"), "docs/proofs.html", "proofs page does not record the v0.81 widened universe and examples");
-ok(proofsHtml.includes("v0.82.0") && proofsHtml.includes("recursive enum") && proofsHtml.includes("compiled enum") && proofsHtml.includes("examples/treefold.vel"), "docs/proofs.html", "proofs page does not record the v0.82 recursive enums and compiled-enum Tree proofs");
+ok(proofsHtml.includes("v0.82") && proofsHtml.includes("recursive enum") && proofsHtml.includes("compiled enum") && proofsHtml.includes("examples/treefold.vel"), "docs/proofs.html", "proofs page does not record the v0.82 recursive enums and compiled-enum Tree proofs");
+ok(proofsHtml.includes("v0.83") && proofsHtml.includes("nested payload patterns") && proofsHtml.includes("guards") && proofsHtml.includes("P013"), "docs/proofs.html", "proofs page does not record v0.83 wildcards, nested patterns, guards and the P013 bridge rejection");
+ok(!proofsHtml.includes("There are no guards or nested patterns") && !proofsHtml.includes("wildcards are only <code>_</code> payload slots"), "docs/proofs.html", "proofs page still carries the stale no-guards/no-nested-patterns statement");
 for (const [wasmName, velName, label] of [["studio", "studio", "sunset"], ["studio_rain", "studio_rain", "rain"], ["studio_ember", "studio_ember", "ember"], ["studio_orbit", "studio_orbit", "orbit"]]) {
   ok(existsSyncSafe(path.join(docs, "demos", `${wasmName}.wasm`)), `docs/demos/${wasmName}.wasm`, `studio ${label} wasm missing`);
   ok(existsSyncSafe(path.join(docs, "demos", `${velName}.vel`)), `docs/demos/${velName}.vel`, `studio ${label} source copy missing`);
@@ -1070,7 +1080,7 @@ const siteFrontage = siteReleaseMatch ? siteReleaseMatch[1] : "";
 const gallerySrc = fs.readFileSync(path.join(docs, "studio-gallery-data.js"), "utf8");
 const galleryVersion = (/["']?version["']?\s*:\s*"([^"]+)"/.exec(gallerySrc) || [])[1];
 ok(siteVersion === SITE_RELEASE, "docs/site-version.js", "version source disagrees with SITE_RELEASE");
-ok(siteFrontage === "0.82.0", "docs/site-version.js", "current site release label must read 0.82.0");
+ok(siteFrontage === "0.83.0", "docs/site-version.js", "current site release label must read 0.83.0");
 ok(/window\.VELITH_SITE_VERSION\s*=/.test(versionSrc), "docs/site-version.js", "version source does not expose VELITH_SITE_VERSION");
 ok(builtData && builtData.version === packageVersion && galleryVersion === packageVersion, "docs/site-version.js", "generated data versions disagree with the compiler package version");
 const homePageHtml = fs.readFileSync(path.join(docs, "index.html"), "utf8");
@@ -1078,6 +1088,22 @@ ok(homePageHtml.includes('src="site-version.js"'), "docs/index.html", "home page
 ok(/<span data-velith-version="slash">\/ v/.test(homePageHtml) && !/\/\s*v0\.79\b/i.test(homePageHtml), "docs/index.html", "home wordmark is not on the shared version source");
 ok(/data-velith-version>v[^<]+<\/span> · Native C \+ WebAssembly/.test(homePageHtml), "docs/index.html", "home hero meta version label is not marked");
 ok(/Velith <i data-velith-version="slash">/.test(homePageHtml) && /Site <span data-velith-version="site">/.test(homePageHtml), "docs/index.html", "home footer version labels are not marked");
+// Launch Llama directory badge: one quiet badge in the site footer.
+let launchBadgePages = 0, launchBadgeLinks = 0, launchBadgeImages = 0;
+for (const name of files) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  const links = (html.match(/href="https:\/\/tools\.launchllama\.co\/products\/velith"/g) || []).length;
+  if (links > 0) launchBadgePages++;
+  launchBadgeLinks += links;
+  launchBadgeImages += (html.match(/src="https:\/\/tools\.launchllama\.co\/featured-badge\.png\?v=2"/g) || []).length;
+}
+ok(launchBadgeLinks === 1 && launchBadgePages === 1 && launchBadgeImages === 1, "docs/index.html", `Launch Llama badge must appear once on the site (found ${launchBadgeLinks} link(s) and ${launchBadgeImages} image(s) across ${launchBadgePages} page(s))`);
+const footerBadge = (/<span class="foot-badge">[\s\S]*?<\/span>/.exec(homePageHtml) || [""])[0];
+const footerBadgeLink = /<a href="https:\/\/tools\.launchllama\.co\/products\/velith"[^>]*>/.exec(footerBadge);
+ok(!!footerBadgeLink && /target="_blank"/.test(footerBadgeLink[0]) && /rel="noopener noreferrer"/.test(footerBadgeLink[0]), "docs/index.html", "Launch Llama badge link is missing, not a new tab or lacks rel noopener noreferrer");
+ok(footerBadge.includes('<img src="https://tools.launchllama.co/featured-badge.png?v=2" alt="Launch Llama Tools" width="200" height="52">'), "docs/index.html", "Launch Llama badge image is missing, lacks alt text or does not declare the fixed 200x52 size");
+ok(footerBadge.includes('href="https://launchmcp.co/?utm_source=badge&utm_medium=referral"') && footerBadge.includes(">Launch MCP</a>"), "docs/index.html", "Launch Llama badge Launch MCP caption link is missing");
+ok(homeCss.includes(".foot-brand .foot-badge{display:flex") && homeCss.includes(".foot-brand .foot-badge img{display:block;width:200px;height:52px;border:0}") && !/\.foot-badge[^}]*filter\s*:/.test(homeCss), "docs/home.css", "Launch Llama badge CSS is missing, does not fix the image at 200x52 or recolours the image");
 let versionLabelCount = 0;
 for (const name of files) {
   const html = fs.readFileSync(path.join(docs, name), "utf8");
@@ -1170,7 +1196,7 @@ for (const name of files) {
 ok(a11yPages >= 40 && a11yImages >= 8 && a11yCanvases >= 8 && a11yControls >= 300, "scripts/check_site.mjs", `accessibility guard scanned only ${a11yPages} pages, ${a11yImages} images, ${a11yCanvases} canvases, ${a11yControls} controls`);
 
 
-// v0.82.0 keyboard and screen-reader slice: every control has an accessible name,
+// Keyboard and screen-reader slice: every control has an accessible name,
 // required live regions exist, and no interactive control is mouse-only.
 const tagWithId = (html, id) => {
   const m = new RegExp(`<[^>]*\\bid="${id}"[^>]*>`).exec(html);
@@ -1746,8 +1772,8 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// v0.82.0 is the current compiler and docs release; v0.78.2 is the latest home-site release.
-ok(SITE_RELEASE === "0.82.0", "scripts/check_site.mjs", "site release constant is not 0.82.0");
+// Site frontage is v0.83.0; compiler and docs release is v0.84.0.
+ok(SITE_RELEASE === "0.83.0", "scripts/check_site.mjs", "site release constant is not 0.83.0");
 ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.84.0", "compiler/package.json", "compiler version must be 0.84.0 for this release");
 for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
@@ -1817,7 +1843,7 @@ ok(fs.readFileSync("docs/spec/README.md", "utf8").includes("46-checked-integers-
 ok(fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("46-checked-integers-recursion-and-int-induction.md"), "docs/docs/spec/README.md", "spec mirror index does not list chapter 46");
 ok(proofsHtml.includes("v0.84.0") && proofsHtml.includes("wide_int_add_comm") && proofsHtml.includes("4096 active user calls") && proofsHtml.includes("6825"), "docs/proofs.html", "proofs page does not record the v0.84 limits and Int induction theorem");
 const enumsHtml84 = fs.readFileSync(path.join(docs, "language-enums.html"), "utf8");
-ok(enumsHtml84.includes("4096 active user calls") && enumsHtml84.includes("Since v0.83, guards, nested patterns"), "docs/language-enums.html", "enums guide does not record v0.83 guards/wildcards or the v0.84 limits");
+ok(enumsHtml84.includes("4096 active user calls") && enumsHtml84.includes("Guard reachability is not decided statically.") && enumsHtml84.includes("E0330") && enumsHtml84.includes("E0332"), "docs/language-enums.html", "enums guide does not record v0.83 guards/wildcards or the v0.84 limits");
 
 if (failures.length) {
   console.error(`site check FAILED: ${failures.length} failure(s), ${checks} checks`);

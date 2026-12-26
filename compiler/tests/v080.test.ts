@@ -205,7 +205,7 @@ test("v0.82.0 harness and check_site guard MP4 audio, phone width and honest lim
     assert.ok(harness.includes(needle), "webgl-check has " + needle);
   const site = read("scripts/check_site.mjs");
   for (const needle of [
-    'const SITE_RELEASE = "0.82.0";',
+    'const SITE_RELEASE = "0.83.0";',
     'compiler version must be 0.84.0',
     '"st-format", "st-audio"',
     "studio format and sound selectors are missing or do not default to WebM with sound on",
@@ -272,7 +272,7 @@ test("v0.82.0 spec, decisions, docs, built data and version are wired", () => {
   assert.ok(read("editors/vscode/package.json").includes('"version": "0.84.0"'));
   assert.ok(read("scripts/install.sh").includes("0.84.0") && read("scripts/install.ps1").includes("0.84.0"));
   for (const page of ["docs/index.html", "docs/studio.html", "docs/studio-gallery.html", "docs/start.html"])
-    assert.ok(read(page).includes("0.82.0"), page + " is at 0.82.0");
+    assert.ok(read(page).includes("0.83.0"), page + " is at 0.83.0");
   assert.equal(gallery().version, "0.84.0");
   assert.ok(read("docs/studio-gallery.html").includes("Download MP4") && read("docs/studio-gallery.html").includes("not H.264 or AAC"), "gallery page shows MP4 downloads and honest codec limits");
   assert.ok(read("docs/studio.html").includes("studio-sound.js") && read("docs/studio.html").includes("st-format"), "studio page embeds the new recorder controls");

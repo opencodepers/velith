@@ -29902,8 +29902,10 @@ fn hotp(secret_bytes: List<Int>, counter: Int, digits: Int, algorithm: String) -
     while i < 8 {
         let byte = v / shift % 256
         push(msg, byte)
-        shift = shift * 256
         i = i + 1
+        if i < 8 {
+            shift = shift * 256
+        }
     }
     // msg has least significant byte first; reverse to big endian.
     var be: List<Int> = []

@@ -231,7 +231,7 @@ test("v0.82.0 spec, decisions, docs, built data and version are wired", () => {
   assert.ok(read("README.md").includes("## What works today (v0.84.0)"));
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"));
   assert.ok(read("TASKS.md").includes("## Release v0.79.0 Scenes as code you can change"));
-  assert.ok(read("scripts/doc_counts.mjs").includes("EXPECTED_NODE_TESTS = 446"));
+  assert.ok(read("scripts/doc_counts.mjs").includes("EXPECTED_NODE_TESTS = 476"));
   const built = read("docs/built-data.js");
   assert.ok(built.includes('"version": "0.84.0"') && built.includes('"entryCount": 34'), "built data is 0.84.0 with 34 entries");
   assert.ok(built.includes("generated studio gallery") && built.includes("in-page GIF89a LZW encoder") && built.includes("studio_orbit.wasm"), "built data studio entry mentions the generated gallery, GIF encoder and orbit wasm");
@@ -241,6 +241,6 @@ test("v0.82.0 spec, decisions, docs, built data and version are wired", () => {
   assert.ok(read("scripts/install.sh").includes("0.84.0") && read("scripts/install.ps1").includes("0.84.0"));
   assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.84.0"));
   for (const page of ["docs/studio.html", "docs/start.html"])
-    assert.ok(read(page).includes("0.82.0"), page + " is at 0.82.0");
+    assert.ok(read(page).includes("0.83.0"), page + " is at 0.83.0");
   assert.ok(gallery().version === "0.84.0" && read("docs/studio-gallery.html").includes("studio-gallery-data.js"), "studio gallery renders generated 0.84.0 data");
 });

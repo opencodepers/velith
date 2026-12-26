@@ -45,6 +45,7 @@ const report = {
   studio: null,
   studioScenes: null,
   phoneWidth: null,
+  heroLayout: null,
   fpsGuard: null,
   drawSpeed: null,
   selfTest: null,
@@ -2082,6 +2083,126 @@ async function sitePhoneTest(browser, base) {
   return out;
 }
 
+// v0.83.0 site patch: home hero fit check. At phone, tablet and desktop widths
+// the display headline must keep line boxes at least 1.0em, no hero block may
+// overlap another block, the bottom rail must stay on one line and every hero
+// block must sit fully inside the viewport fold with no horizontal overflow.
+async function heroLayoutTest(browser, base) {
+  const checks = new Checks("hero-layout");
+  const out = { status: "FAIL", checks: null, widths: {}, pageErrors: [] };
+  try {
+    const widths = [[360, 780], [390, 844], [414, 896], [768, 1024], [1440, 900]];
+    for (const [width, height] of widths) {
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, reducedMotion: "reduce" });
+      const page = await context.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(String(e && e.message ? e.message : e)));
+      await page.goto(base + "/index.html", { waitUntil: "load", timeout: 30000 });
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForTimeout(250);
+      const m = await page.evaluate(() => {
+        const q = (s) => document.querySelector(s);
+        const rect = (el) => {
+          const b = el.getBoundingClientRect();
+          return { left: +b.left.toFixed(2), top: +b.top.toFixed(2), right: +b.right.toFixed(2), bottom: +b.bottom.toFixed(2), width: +b.width.toFixed(2), height: +b.height.toFixed(2) };
+        };
+        const font = (el) => {
+          const c = getComputedStyle(el);
+          return { size: parseFloat(c.fontSize), line: parseFloat(c.lineHeight), ratio: +(parseFloat(c.lineHeight) / parseFloat(c.fontSize)).toFixed(3) };
+        };
+        const overlaps = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+        const lineCount = (el) => {
+          const tops = new Set();
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          let node;
+          while ((node = walker.nextNode())) {
+            if (!node.nodeValue.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const r of range.getClientRects()) {
+              if (r.width > 0.5 && r.height > 0.5) tops.add(Math.round(r.top * 2));
+            }
+          }
+          return tops.size;
+        };
+        const h1 = q(".hero h1");
+        const tag = q(".hero-tag");
+        const deck = q(".hero-deck");
+        const actions = q(".hero-actions");
+        const foot = q(".hero-foot");
+        const meta = q(".hero-meta");
+        const hero = q(".hero");
+        const rises = [
+          ["h1", h1.querySelector(".hero-rise")],
+          ...Array.from(tag.querySelectorAll(".hero-rise")).map((el, i) => [`tag${i + 1}`, el]),
+        ].map(([name, el]) => ({ name, box: rect(el), scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
+        const buttons = Array.from(actions.querySelectorAll("a,button")).map((el) => ({ text: el.textContent.trim().replace(/\s+/g, " "), box: rect(el) }));
+        const railKids = Array.from(foot.children).filter((el) => getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0).map((el) => ({
+          text: el.textContent.trim().replace(/\s+/g, " "), box: rect(el), lines: lineCount(el), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
+        }));
+        const blocks = {
+          h1: rect(h1), tag: rect(tag), deck: rect(deck), actions: rect(actions), foot: rect(foot), meta: rect(meta),
+        };
+        return {
+          innerWidth: window.innerWidth, innerHeight: window.innerHeight,
+          clientWidth: document.documentElement.clientWidth,
+          scrollWidth: document.documentElement.scrollWidth,
+          hero: rect(hero), blocks,
+          h1Font: font(h1), tagFont: font(tag),
+          rises, buttons, rail: { box: rect(foot), kids: railKids },
+        };
+      });
+      out.widths[width] = {
+        h1: m.h1Font, tag: m.tagFont, h1Box: m.blocks.h1, tagBox: m.blocks.tag, footBox: m.blocks.foot,
+        railLines: m.rail.kids.map((k) => k.lines), errors: errors.length,
+      };
+      if (errors.length) out.pageErrors.push({ width, errors });
+      checks.ok(errors.length === 0, `hero ${width}px: no page errors`, errors);
+      checks.ok(m.h1Font.ratio >= 0.999, `hero ${width}px: headline line-height is at least 1.0em`, m.h1Font);
+      checks.ok(m.tagFont.ratio >= 0.999, `hero ${width}px: display tag line-height is at least 1.0em`, m.tagFont);
+      checks.ok(m.scrollWidth <= m.clientWidth + 1, `hero ${width}px: no sideways page overflow`, { scrollWidth: m.scrollWidth, clientWidth: m.clientWidth });
+      const pairs = [
+        ["h1", "tag"], ["h1", "deck"], ["h1", "actions"], ["h1", "foot"], ["h1", "meta"],
+        ["tag", "deck"], ["tag", "actions"], ["tag", "foot"], ["tag", "meta"],
+        ["deck", "actions"], ["deck", "foot"], ["deck", "meta"], ["actions", "foot"], ["actions", "meta"],
+      ];
+      const overlapList = [];
+      for (const [a, b] of pairs) {
+        const ra = m.blocks[a], rb = m.blocks[b];
+        if (Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left) > 0.5 && Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top) > 0.5) overlapList.push(`${a}/${b}`);
+      }
+      checks.ok(overlapList.length === 0, `hero ${width}px: no hero block overlaps another block`, { overlaps: overlapList, blocks: m.blocks });
+      const clipped = [];
+      const checkVisible = (name, box, extraTop = 0) => {
+        if (box.left < -0.5 || box.top < -0.5 + extraTop || box.right > m.clientWidth + 0.5 || box.bottom > m.innerHeight + 0.5 || box.bottom > m.hero.bottom + 0.5) clipped.push({ name, box });
+      };
+      for (const [name, box] of Object.entries(m.blocks)) checkVisible(name, box);
+      for (const b of m.buttons) checkVisible("button:" + b.text, b.box);
+      for (const k of m.rail.kids) checkVisible("rail:" + k.text, k.box);
+      checks.ok(clipped.length === 0, `hero ${width}px: headline, tag, deck, buttons and rail sit fully inside the fold and viewport`, clipped);
+      const riseProblems = m.rises.filter((r) => r.scrollHeight > r.clientHeight + 1 || r.box.height < 1);
+      checks.ok(riseProblems.length === 0, `hero ${width}px: display line boxes do not clip their glyphs`, riseProblems);
+      const railWrapped = m.rail.kids.filter((k) => k.lines !== 1 || k.scrollWidth > k.clientWidth + 1);
+      checks.ok(railWrapped.length === 0, `hero ${width}px: bottom rail items stay on one line`, railWrapped);
+      const railOutside = m.rail.kids.filter((k) => k.box.left < m.rail.box.left - 0.5 || k.box.right > m.rail.box.right + 0.5);
+      checks.ok(railOutside.length === 0, `hero ${width}px: bottom rail items stay inside the rail`, { foot: m.rail.box, kids: m.rail.kids });
+      const railOverlap = [];
+      for (let i = 0; i < m.rail.kids.length; i++) for (let j = i + 1; j < m.rail.kids.length; j++) {
+        const a = m.rail.kids[i].box, b = m.rail.kids[j].box;
+        if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5) railOverlap.push([m.rail.kids[i].text, m.rail.kids[j].text]);
+      }
+      checks.ok(railOverlap.length === 0, `hero ${width}px: bottom rail items do not overlap`, railOverlap);
+      await context.close();
+    }
+    out.checks = checks.result();
+    out.status = out.checks.pass ? "PASS" : "FAIL";
+  } catch (e) {
+    out.status = "FAIL";
+    out.error = String(e && e.stack ? e.stack : e);
+  }
+  return out;
+}
+
 async function main() {
   const st = selfTest();
   report.selfTest = st;
@@ -2217,6 +2338,12 @@ async function main() {
       for (const c of report.phoneWidth.checks ? report.phoneWidth.checks.checks : []) if (!c.pass) console.log("  FAIL: " + c.name + " " + JSON.stringify(c.detail));
       if (report.phoneWidth.error) console.log("  ERROR: " + report.phoneWidth.error.split("\n")[0]);
     }
+    report.heroLayout = await heroLayoutTest(browser, base);
+    console.log("Home hero layout (360/390/414/768/1440px): " + report.heroLayout.status);
+    if (report.heroLayout.status !== "PASS") {
+      for (const c of report.heroLayout.checks ? report.heroLayout.checks.checks : []) if (!c.pass) console.log("  FAIL: " + c.name + " " + JSON.stringify(c.detail));
+      if (report.heroLayout.error) console.log("  ERROR: " + report.heroLayout.error.split("\n")[0]);
+    }
     report.fixedStep = await fixedStepTest(browser, base);
     console.log("Fixed-step pixel identity: " + report.fixedStep.status + (report.fixedStep.diff ? ` (${report.fixedStep.diff.diffPixels} differing pixels, 30 ms x ${report.fixedStep.framesA} frames vs 50 ms x ${report.fixedStep.framesB} frames)` : ""));
     if (report.fixedStep.status !== "PASS") {
@@ -2224,7 +2351,7 @@ async function main() {
       if (report.fixedStep.error) console.log("  ERROR: " + report.fixedStep.error.split("\n")[0]);
     }
     const allPages = Object.values(report.pages).flat();
-    const allPass = allPages.length === 12 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS" && report.animation.status === "PASS" && report.motion.status === "PASS" && report.studio.status === "PASS" && report.fpsGuard.status === "PASS" && report.studioScenes.status === "PASS" && report.phoneWidth.status === "PASS" && report.fixedStep.status === "PASS";
+    const allPass = allPages.length === 12 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS" && report.animation.status === "PASS" && report.motion.status === "PASS" && report.studio.status === "PASS" && report.fpsGuard.status === "PASS" && report.studioScenes.status === "PASS" && report.phoneWidth.status === "PASS" && report.heroLayout.status === "PASS" && report.fixedStep.status === "PASS";
     report.status = allPass ? "PASS" : "FAIL";
     writeReport();
     console.log("WebGL browser check: " + report.status);

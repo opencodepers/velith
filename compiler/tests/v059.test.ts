@@ -91,7 +91,7 @@ test("v0.59 signed audit anchors, verification exit codes, server integration an
   }
   for (const file of ["docs/ops.html", "docs/deploy.html", "docs/chat.html", "docs/anchors.html"]) {
     const html = read(file);
-    assert.ok(html.includes("0.82.0"), `${file} is v0.82.0`);
+    assert.ok(html.includes("0.83.0"), `${file} is v0.83.0`);
     assert.ok(html.includes("anchors.html") || file === "docs/anchors.html", `${file} links anchors.html`);
   }
   const deploy = read("docs/deploy.html");

@@ -525,7 +525,7 @@ test("v0.72 stdlib clip module, clip files, anim and motion demos and pages are 
     "Catmull-Rom",
     "WebGL point sprites",
     "point sprites",
-    "v0.82.0",
+    "v0.83.0",
     "390",
     'class="rail"',
     "style.css",
@@ -674,8 +674,8 @@ test("v0.72 spec, decisions, benchmark docs, built data and release notes are wi
   );
   for (const page of ["CHANGELOG.md", "PROGRESS.md", "TASKS.md"]) {
     assert.ok(
-      read(page).includes("v0.82.0") && read(page).includes("std::clip"),
-      `${page} mentions v0.82.0 and std::clip`,
+      read(page).includes("v0.83.0") && read(page).includes("std::clip"),
+      `${page} mentions v0.83.0 and std::clip`,
     );
   }
   const bench = read("docs/benchmarks.html");
@@ -685,7 +685,7 @@ test("v0.72 spec, decisions, benchmark docs, built data and release notes are wi
     "1.82x",
     "1.83x",
     "480,000",
-    "v0.82.0",
+    "v0.83.0",
     "per-object",
     "packed",
   ]) {
@@ -694,7 +694,7 @@ test("v0.72 spec, decisions, benchmark docs, built data and release notes are wi
   const built = read("docs/built-data.js");
   assert.ok(
     built.includes('"version": "0.84.0"') && built.includes('"entryCount": 34'),
-    "built data is 0.82.0 with 34 entries",
+    "built data is 0.83.0 with 34 entries",
   );
   assert.ok(
     built.includes('"id": "anim"') &&
