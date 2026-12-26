@@ -2,6 +2,13 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Site patch: phone hero fit fix for launch (2026-12-26)
+
+- [x] Raise the home hero display line boxes to at least 1.0em for `.hero h1` and `.hero-tag` without changing copy or design direction; add a desktop-only glyph offset so the 1440 px hero keeps its previous placement.
+- [x] Keep the bottom hero rail on one line from 320 to 768 px (`flex-wrap:nowrap`, `white-space:nowrap`, phone font-size/letter-spacing clamp, middle label hidden at 560 px and below) so `NATIVE C · WEBASSEMBLY · PROOFS` and `SCROLL TO EXPLORE` are fully readable above the fold.
+- [x] Add `heroLayoutTest` to `tools/webgl-check.mjs` (360, 390, 414, 768 and 1440 px: line-height >= 1.0em, no hero block overlap, no clipped glyphs or blocks, one-line rail inside the rail, everything inside the viewport fold, no sideways overflow) and include it in the harness pass/fail gate; add static CSS and wiring guards in `scripts/check_site.mjs`.
+- [x] Checks: local browser at 320, 360, 390, 414, 768, 821, 1024 and 1440 px showed no overlaps, no clipping, one-line rail and no sideways scroll; screenshots at 390 and 1440 px viewed; `check_site` and `check_demos` green. PR opened; live Pages verification after merge.
+
 ## Site patch: Launch Llama directory badge in the home footer (2026-12-26)
 
 - [x] Add the Launch Llama badge once to the home footer brand column; keep the linked image fixed at 200x52 and its colours, and style the wrapper and Launch MCP caption with the existing footer tokens.

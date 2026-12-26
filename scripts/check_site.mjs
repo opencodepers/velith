@@ -352,6 +352,13 @@ ok(homeHero.includes("makeHazeBackdrop") && homeHero.includes("AdditiveBlending"
 ok(homeHero.includes("if (refractTick % 10 === 0)") && homeHero.includes("if (slowRun >= 2)"), "docs/home-hero.js", "hero refraction refresh or slow-window guard is missing");
 ok((homeHero.match(/DirectionalLight/g) || []).length === 1 && !homeHero.includes("HemisphereLight") && homeHero.includes("PlaneGeometry(42, 42)"), "docs/home-hero.js", "hero light or geometry cut is missing");
 ok(homeHero.includes("paused: false") && homeHero.includes("if (!heroVisible || document.hidden)"), "docs/home-hero.js", "hero off-screen pause flag is missing");
+// 2026-12-26 phone hero fit: all-caps display line boxes are at least 1.0em, desktop glyphs keep their old position and the phone rail stays on one line.
+ok(/\.hero h1\{[^}]*font:700 clamp\(5\.1rem,17\.4vw,15\.6rem\)\/1 var\(--fd\)/.test(homeCss), "docs/home.css", "hero headline line-height is below 1.0em");
+ok(/\.hero-tag\{[^}]*font:500 clamp\(1\.55rem,3\.55vw,3\.85rem\)\/1 var\(--fd\)/.test(homeCss), "docs/home.css", "hero display tag line-height is below 1.0em");
+ok(/\.hero h1\{position:relative;top:\.11em\}/.test(homeCss) && /\.hero-tag\{position:relative;top:\.1em\}/.test(homeCss), "docs/home.css", "desktop hero glyph offset for the 1.0em line boxes is missing");
+ok(/\.hero-foot\{[^}]*gap:10px;flex-wrap:nowrap;white-space:nowrap\}/.test(homeCss) && homeCss.includes(".hero-foot>span,.hero-foot>a{white-space:nowrap}") && /\.hero-foot\{font-size:clamp\(7px,2\.2vw,9px\);letter-spacing:\.12em;gap:var\(--v-space-2\)\}/.test(homeCss), "docs/home.css", "phone hero bottom rail rules missing or can wrap");
+const webglCheck = fs.readFileSync(path.join("tools", "webgl-check.mjs"), "utf8");
+ok(webglCheck.includes("async function heroLayoutTest") && webglCheck.includes("heroLayoutTest(browser, base)") && webglCheck.includes("headline line-height is at least 1.0em") && webglCheck.includes("no hero block overlaps another block") && webglCheck.includes("bottom rail items stay on one line") && webglCheck.includes("report.heroLayout.status === \"PASS\""), "tools/webgl-check.mjs", "browser hero overlap and rail guard is missing or not in the build gate");
 ok(homeCore.includes(".stage-video[data-src]") && homeCore.includes("ioClip") && homeCore.includes("else en.target.pause()"), "docs/home-core.js", "staged clips are not gated on visibility");
 ok(css.includes("--accent: var(--fgColor-accent)"), "docs/style.css", "legacy --accent alias should resolve to the Primer accent token");
 ok(/@media \(prefers-reduced-motion:reduce\)/.test(css), "docs/style.css", "reduced-motion guard missing");

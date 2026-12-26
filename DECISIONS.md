@@ -2,6 +2,16 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0188: Phone hero line boxes fit and the bottom rail stays on one line (docs site fit-and-finish, 2026-12-26)
+
+Date: 2026-12-26. Status: accepted.
+
+- **Line boxes at least 1.0em.** `.hero h1` and `.hero-tag` were `/.78` and `/.92`; the tall all-caps Space Grotesk glyphs were taller than those line boxes, and at 390 px the two-line `BEYOND THE / SYNTAX.` ran into the paragraph below. Both now use `/1` line-height (`1.0em` at every width), and the `.hero-rise` boxes hold the full glyphs without clipping.
+- **Desktop glyphs keep their place.** The larger line boxes would have moved the 1440 px headline up by about 27 px. A `@media (min-width:821px)` rule adds `position:relative;top:.11em` to `.hero h1` and `top:.1em` to `.hero-tag`, restoring the previous glyph positions without changing the layout boxes or the desktop design.
+- **One-line phone rail.** At 820 px and below `.hero-foot` gets `gap:10px;flex-wrap:nowrap;white-space:nowrap` and its direct children are nowrap. At 480 px and below the rail font size is `clamp(7px,2.2vw,9px)`, letter-spacing `.12em` and gap `8px`; the middle label hides at 560 px and below. This fits `NATIVE C · WEBASSEMBLY · PROOFS` and `SCROLL TO EXPLORE` on one line at 320, 360, 390, 414 and 768 px, so the rail stays fully inside the fold.
+- **Guarded in the visual check.** `tools/webgl-check.mjs` now runs `heroLayoutTest` at 360, 390, 414, 768 and 1440 px in reduced-motion mode and fails the harness when a display line-height is under 1.0em, any hero block overlaps another, a `.hero-rise` clips, any block leaves the viewport/fold, a rail item wraps or leaves the rail, rail items overlap, or the page scrolls sideways. `report.heroLayout.status` is part of the harness `allPass` gate. `scripts/check_site.mjs` statically guards the new `home.css` rules and the harness wiring.
+- **Checked locally.** The preview browser at 320, 360, 390, 414, 768, 821, 1024 and 1440 px measured line-height ratio 1.00 for both display blocks, zero overlaps, zero clipped blocks, every rail item on one line, and `scrollWidth === clientWidth`; after screenshots at 390 and 1440 px were viewed and the desktop hero text matches the before screenshot. Playwright was not installed in this VM, so `tools/webgl-check.mjs` itself was syntax-checked and its measurements were reproduced in the preview browser instead of running the harness.
+
 ## D-0187: Launch Llama directory badge lives once in the home footer (docs site, 2026-12-26)
 
 Date: 2026-12-26. Status: accepted.
