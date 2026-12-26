@@ -459,6 +459,9 @@ try {
     for (let s = 0; s < senders.length; s++) {
       senders[s].w.sock.write(encodeFrame(OP_TEXT, Buffer.from(JSON.stringify({ type: "message", text: big + "-" + s + "-" + i }))));
     }
+    // Let the 20 ms bus tick read each wave before a compaction can drop it;
+    // the spec allows compaction to lose old records for a slower reader.
+    await waitFor(() => asJson(obsCap.got).filter((m) => m.type === "message" && typeof m.text === "string" && m.text.startsWith(big)).length >= (i + 1) * senders.length, `capped wave ${i + 1}`, 5000);
   }
   await waitFor(() => asJson(obsCap.got).filter((m) => m.type === "message" && typeof m.text === "string" && m.text.startsWith(big)).length === 40, "all forty capped messages arrive", 30000);
   // Every sender publishes under the bus lock; the last line on disk is one of

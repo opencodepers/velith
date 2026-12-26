@@ -64,6 +64,10 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
   `docs/language-enums.html`, README limits, ROADMAP, PROGRESS, TASKS and
   DECISIONS D-0186 record the rules and honest limits.
 
+### Fixed
+- **TOTP counter byte shift no longer computes 2^64.** Checked arithmetic exposed an extra final shift in `stdlib/totp.vel` `hotp`; the shift now multiplies only while another byte remains (`test_totp` still passes 39 checks and all RFC 6238 vectors).
+- **Cluster cap burst no longer races the 20 ms bus tick.** `scripts/test_cluster.mjs` now sends the 40 large messages in four-message waves and waits for the observer after each wave, because spec 32 allows compaction to drop old bus records for a slower reader. The 40/40 delivery assertion, 65,536-byte cap check and newest-record check are unchanged.
+
 ### Limits
 - No fast-wrap mode exists; checked arithmetic always applies. Browser/macOS
   stack depth and huge-frame stack safety are unmeasured, and no Mac, hardware
