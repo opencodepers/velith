@@ -2,6 +2,12 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Site patch: Launch Llama directory badge in the home footer (2026-12-26)
+
+- [x] Add the Launch Llama badge once to the home footer brand column; keep the linked image fixed at 200x52 and its colours, and style the wrapper and Launch MCP caption with the existing footer tokens.
+- [x] Guard it in `scripts/check_site.mjs` (walks all `docs/*.html` pages; requires exactly one badge link and image, `noopener noreferrer` new-tab links, fixed 200x52 CSS) and confirm no horizontal overflow at 320 px or desktop width.
+- [x] Checks: `check_site` 9464 checks across 46 pages and 11 redirect stubs; `check_demos` 1471 assertions; local browser at 320 and 1440 px. PR opened; live Pages verification after merge.
+
 ## Site patch: v0.83.0 match patterns, guards and P013 limits (2026-12-25)
 
 - [x] Update `docs/language-enums.html`: remove the stale unsupported-limits text; document `_` wildcards, nested payload patterns and guards with three new runnable examples using the existing Run pattern; show the real E0322 (nested witness and guard-only coverage), E0315 and E0301 output and the runtime `panic: no match arm matched`; state that guard reachability is not decided statically.
