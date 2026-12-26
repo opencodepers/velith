@@ -381,6 +381,11 @@ html.js .code-win .code-ln{opacity:0;transform:translateY(5px)}
 .foot-brand b{display:block;margin-bottom:10px;font:700 26px/1 var(--fd);letter-spacing:-.045em;text-transform:uppercase}
 .foot-brand b i{font-style:normal;color:var(--titanium);font-weight:400}
 .foot-brand p{max-width:30ch;font-size:12.5px;line-height:1.7;color:var(--body)}
+.foot-brand .foot-badge{display:flex;flex-direction:column;align-items:center;width:max-content;max-width:100%;margin-top:var(--v-space-5);font:500 8px/1 var(--fm);letter-spacing:.14em;text-transform:uppercase;color:var(--titanium)}
+.foot-brand .foot-badge > a{display:block;line-height:0;text-decoration:none}
+.foot-brand .foot-badge > a:last-child{line-height:1.4;margin-top:var(--v-space-1);color:var(--titanium);transition:color .2s}
+.foot-brand .foot-badge > a:last-child:hover{color:var(--ice)}
+.foot-brand .foot-badge img{display:block;width:200px;height:52px;border:0}
 .foot-col h3{margin:0 0 13px;font:500 8.5px/1.5 var(--fm);letter-spacing:.19em;text-transform:uppercase;color:var(--titanium)}
 .foot-col ul{display:flex;flex-direction:column;gap:var(--v-space-2);margin:0;padding:0;list-style:none}
 .foot-col a{font-size:12.5px;line-height:1.5;color:var(--v-color-ice-a078);text-decoration:none}

@@ -1081,6 +1081,22 @@ ok(homePageHtml.includes('src="site-version.js"'), "docs/index.html", "home page
 ok(/<span data-velith-version="slash">\/ v/.test(homePageHtml) && !/\/\s*v0\.79\b/i.test(homePageHtml), "docs/index.html", "home wordmark is not on the shared version source");
 ok(/data-velith-version>v[^<]+<\/span> · Native C \+ WebAssembly/.test(homePageHtml), "docs/index.html", "home hero meta version label is not marked");
 ok(/Velith <i data-velith-version="slash">/.test(homePageHtml) && /Site <span data-velith-version="site">/.test(homePageHtml), "docs/index.html", "home footer version labels are not marked");
+// Launch Llama directory badge: one quiet badge in the site footer.
+let launchBadgePages = 0, launchBadgeLinks = 0, launchBadgeImages = 0;
+for (const name of files) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  const links = (html.match(/href="https:\/\/tools\.launchllama\.co\/products\/velith"/g) || []).length;
+  if (links > 0) launchBadgePages++;
+  launchBadgeLinks += links;
+  launchBadgeImages += (html.match(/src="https:\/\/tools\.launchllama\.co\/featured-badge\.png\?v=2"/g) || []).length;
+}
+ok(launchBadgeLinks === 1 && launchBadgePages === 1 && launchBadgeImages === 1, "docs/index.html", `Launch Llama badge must appear once on the site (found ${launchBadgeLinks} link(s) and ${launchBadgeImages} image(s) across ${launchBadgePages} page(s))`);
+const footerBadge = (/<span class="foot-badge">[\s\S]*?<\/span>/.exec(homePageHtml) || [""])[0];
+const footerBadgeLink = /<a href="https:\/\/tools\.launchllama\.co\/products\/velith"[^>]*>/.exec(footerBadge);
+ok(!!footerBadgeLink && /target="_blank"/.test(footerBadgeLink[0]) && /rel="noopener noreferrer"/.test(footerBadgeLink[0]), "docs/index.html", "Launch Llama badge link is missing, not a new tab or lacks rel noopener noreferrer");
+ok(footerBadge.includes('<img src="https://tools.launchllama.co/featured-badge.png?v=2" alt="Launch Llama Tools" width="200" height="52">'), "docs/index.html", "Launch Llama badge image is missing, lacks alt text or does not declare the fixed 200x52 size");
+ok(footerBadge.includes('href="https://launchmcp.co/?utm_source=badge&utm_medium=referral"') && footerBadge.includes(">Launch MCP</a>"), "docs/index.html", "Launch Llama badge Launch MCP caption link is missing");
+ok(homeCss.includes(".foot-brand .foot-badge{display:flex") && homeCss.includes(".foot-brand .foot-badge img{display:block;width:200px;height:52px;border:0}") && !/\.foot-badge[^}]*filter\s*:/.test(homeCss), "docs/home.css", "Launch Llama badge CSS is missing, does not fix the image at 200x52 or recolours the image");
 let versionLabelCount = 0;
 for (const name of files) {
   const html = fs.readFileSync(path.join(docs, name), "utf8");

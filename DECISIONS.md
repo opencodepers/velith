@@ -2,6 +2,14 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0187: Launch Llama directory badge lives once in the home footer (docs site, 2026-12-26)
+
+Date: 2026-12-26. Status: accepted.
+
+- **One quiet placement.** The badge and its Launch MCP caption sit once, in the home page footer brand column under the description, so no other page or footer changes.
+- **Fixed image, site-styled wrapper.** The linked image keeps its original source, alt text and exact 200x52 size with no filter or recolour. Inline snippet styles move into `docs/home.css` using existing spacing and colour tokens, so the caption matches the footer's muted mono style and the inline-style and colour-literal guards stay green.
+- **Guarded once.** `scripts/check_site.mjs` walks every `docs/*.html` page and requires exactly one badge link and image, the `noopener noreferrer` new-tab links and the fixed-size CSS. Local browser checks at 320 and 1440 px showed the badge at 200x52, no horizontal overflow and no console errors. No release labels or other site text changed.
+
 ## D-0186: Enums guide documents v0.83 match patterns and site labels move to v0.83.0 (docs site v0.83.0)
 
 Date: 2026-12-25. Status: accepted.
