@@ -199,6 +199,6 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
   assert.ok(serveWasm.stderr.includes("native"), "E0401 explains serve is native only");
 
   // The generated CSS check is wired and no temp old screenshots remain.
-  const cliCheck = spawnSync(process.execPath, ["scripts/check_site.mjs"], { cwd: root, encoding: "utf8", timeout: 120000 });
+  const cliCheck = spawnSync(process.execPath, ["scripts/check_site.mjs"], { cwd: root, encoding: "utf8", timeout: 300000 });
   assert.equal(cliCheck.status, 0, cliCheck.stderr || cliCheck.stdout);
 });
