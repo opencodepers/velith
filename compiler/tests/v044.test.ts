@@ -134,7 +134,7 @@ test("v0.44 WebSockets, chat app, browser APIs and release wiring", () => {
   }
   const wsPage = read("docs/ws.html");
   for (const needle of [
-    "v0.87.0",
+    "v0.88.0",
     "web::ws_open",
     "web::ws_send_text",
     "web::ws_send_binary",
@@ -213,7 +213,7 @@ test("v0.44 WebSockets, chat app, browser APIs and release wiring", () => {
   const builtData = read("docs/built-data.js");
   assert.ok(builtData.includes("0.88.0"), "built-data.js version is 0.48.0");
   assert.ok(builtData.includes('"chat"'), "built-data.js has the chat entry");
-  assert.ok(read("docs/start.html").includes("v0.87.0"), "start page is v0.48.0");
+  assert.ok(read("docs/start.html").includes("v0.88.0"), "start page is v0.48.0");
 
   // Wasm rejects a wss:// native client attempt with E0401 naming the native-only call.
   const dir = mkdtempSync(join(tmpdir(), "velith-v044-"));

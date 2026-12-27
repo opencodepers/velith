@@ -139,7 +139,7 @@ test("v0.55 RSA signing, RSA DKIM/certificates, stale-docs guard and release wir
   assert.ok(ops.includes("suppression.json") && ops.includes("ed25519-sha256 or rsa-sha256"), "ops mail section states current suppression and DKIM support");
   const email = read("docs/email.html");
   for (const needle of [
-    "v0.87.0",
+    "v0.88.0",
     "RSA DKIM is supported",
     "RSA key generation is external",
     "RSA DKIM keys are external",

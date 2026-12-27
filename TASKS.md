@@ -1,5 +1,16 @@
 # Tasks
 
+## Site patch: v0.88.0 frontage update (2026-12-27)
+
+- [x] Apply `website-update-v0.88.0.md`: `docs/site-version.js`, every static `data-velith-version` label and the listed current-release prose read v0.88.0; historical v0.87 prose stays.
+- [x] `docs/proofs.html`: v0.88 section (bounded user enum schema, Int division/remainder/ordering laws with limits, sum lemmas, `E0339`, REPL persistence), counts 53/421, 34/159 (281 claims), 20/194 (268 claims), 90/586, kernel 4074 lines, refreshed real checker capture, limits bullet.
+- [x] `docs/errors.html`: runnable `E0339` card with real browser diagnostic (12 Run buttons); real v0.88 `:help`, `:save`, `:load` and `:history` transcripts; persistence limits replace the stale no-history claim.
+- [x] `docs/language-enums.html`: v0.88 schema, Int division, `E0339` and REPL notes, spec chapter 50 link; `docs/index.html` counts 53/421 and 4,074 kernel lines.
+- [x] `scripts/check_site.mjs`: `SITE_RELEASE` 0.88.0, updated guards, 12 Run buttons on errors, v0.88 feature/spec-50/preset guards; static test assertions in v043-v080 to 0.88.0 and proofs count to 53/421.
+- [x] `scripts/build_playground.mjs` adds `sums` and `intdiv` presets; `docs/playground-compiler.js` rebuilt from v0.88.0.
+- [x] Checks green: `check_site` 9923 checks, `check_demos` 1475 assertions, typecheck, playground build, Node tests 496/496, real browser load of every changed page at 1440 and 390 px.
+- [x] PR, merge on green, delete branch, verify live site at 1440 and 390 px.
+
 ## Release v0.88.0 User enum schema induction, Int laws, sum lemmas, E0339 and REPL persistence (2026-12-27)
 
 - [x] Kernel bounded user enum schema (constructors, model-function equations, `enum_induction`) and P013 bridge; kernel 4074 formatted lines, no new axiom.

@@ -118,7 +118,7 @@ test("v0.58 server-enforced chat-log budget, retention, shared needed rule and d
   // Docs: version, deploy flags, health fields, timer/cron safety net and honesty.
   for (const file of ["docs/chat.html", "docs/deploy.html", "docs/auth.html", "docs/ws.html"]) {
     const html = read(file);
-    assert.ok(html.includes("0.87.0"), `${file} is v0.87.0`);
+    assert.ok(html.includes("0.88.0"), `${file} is v0.88.0`);
     assert.ok(html.toLowerCase().includes("budget"), `${file} mentions the budget`);
   }
   const chatHtml = read("docs/chat.html");

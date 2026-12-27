@@ -204,5 +204,5 @@ test("v0.46 accounts, cookies, forms, auth, chat accounts and release wiring", (
   }
   const builtData = read("docs/built-data.js");
   assert.ok(builtData.includes("0.88.0"), "built-data version is 0.48.0");
-  assert.ok(read("docs/start.html").includes("v0.87.0"), "start page is v0.48.0");
-  assert.ok(authPage.includes("v0.87.0"), "auth page is v0.48.0");});
+  assert.ok(read("docs/start.html").includes("v0.88.0"), "start page is v0.48.0");
+  assert.ok(authPage.includes("v0.88.0"), "auth page is v0.48.0");});

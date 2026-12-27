@@ -114,7 +114,7 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
   // canvas docs page and spec mirror
   const canvasHtml = read("docs/canvas.html");
   for (const needle of [
-    "Canvas and animation", "v0.87.0", "web::canvas", "canvas_resize", "animation_start",
+    "Canvas and animation", "v0.88.0", "web::canvas", "canvas_resize", "animation_start",
     "frame_elapsed", "frame_count", "blit_pixels", "read_pixels", "E0401",
     "No WebGL", "no shaders", "no offscreen workers", "no audio", "what is not done yet",
     "demos/flow.vel", "418 drawing operations", "16.3 ms", "17 ms", "59 fps", "style.css", 'class="rail"',
@@ -144,7 +144,7 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
   ]) {
     assert.ok(demoChecks.includes(needle), `check_demos.mjs contains ${needle}`);
   }
-  assert.ok(demoChecks.includes("EXPECTED_SUITE_CHECKS") && read("scripts/doc_counts.mjs").includes("demos: 1471"));
+  assert.ok(demoChecks.includes("EXPECTED_SUITE_CHECKS") && read("scripts/doc_counts.mjs").includes("demos: 1475"));
   assert.equal(readFileSync(new URL("../../scripts/doc_counts.mjs", import.meta.url), "utf8").includes("EXPECTED_NODE_TESTS = 496"), true);
 
   // benchmarks: eight tasks, identical outputs, graphics tasks present, Wasm ran

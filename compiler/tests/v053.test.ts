@@ -216,7 +216,7 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
   // Docs: auth passkey + audit section, ops chain note, honest labels, table labels.
   const authPage = read("docs/auth.html");
   for (const needle of [
-    "v0.87.0",
+    "v0.88.0",
     'id="passkeys"',
     "Passkeys (WebAuthn)",
     "std::webauthn",
@@ -238,7 +238,7 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
   }
   const ops = read("docs/ops.html");
   for (const needle of [
-    "v0.87.0",
+    "v0.88.0",
     "hash-chained",
     "prev",
     "velith audit-verify",
@@ -302,4 +302,4 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
   assert.ok(read("TASKS.md").includes("Release v0.82.0"), "TASKS records Release v0.82.0");
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"), "PROGRESS is v0.82.0");
   assert.ok(read("docs/built-data.js").includes("0.88.0"), "built-data version is 0.88.0");
-  assert.ok(read("docs/start.html").includes("v0.87.0"), "start page is v0.87.0");});
+  assert.ok(read("docs/start.html").includes("v0.88.0"), "start page is v0.88.0");});

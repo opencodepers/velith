@@ -235,7 +235,7 @@ test("v0.73 specs, demo blocks, package wiring and release notes are wired", () 
     }
   }
   const proofs = read("docs/proofs.html");
-  for (const needle of ["Real animation checker output", "Animation and running fixed-point promises: proven and only tested", "31 theorems, 214 steps", "51 theorems, 397 steps", "stdlib/animproof", "only tested"]) {
+  for (const needle of ["Real animation checker output", "Animation and running fixed-point promises: proven and only tested", "31 theorems, 214 steps", "53 theorems, 421 steps", "stdlib/animproof", "only tested"]) {
     assert.ok(proofs.includes(needle), "proofs page covers " + needle);
   }
   const pkg = JSON.parse(read("compiler/package.json"));

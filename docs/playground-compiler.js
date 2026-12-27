@@ -2483,6 +2483,20 @@ fn clear_history(sheet: Sheet) {
 fn sheet_cell_count(sheet: Sheet) -> Int {
     return sheet.raws.length()
 }
+`}]},{id:"sums",name:"List sum lemmas",description:"Uses the std::mathproof sum, append and reverse functions that the v0.88 sum_append and sum_reverse lemmas are about: 10 and 6.",entry:"main.vel",files:[{name:"main.vel",source:`import mathproof
+
+fn main() {
+    let xs = [1, 2]
+    let ys = [3, 4]
+    print(mathproof::sum(mathproof::append(xs, ys)))
+    print(mathproof::sum(mathproof::reverse([1, 2, 3])))
+}
+`}]},{id:"intdiv",name:"Int division and remainder",description:"Checked / and % truncate toward zero, matching the v0.88 Int division and remainder laws: -7 / 2 is -3 and -7 % 2 is -1.",entry:"main.vel",files:[{name:"main.vel",source:`fn main() {
+    print(-7 / 2)
+    print(-7 % 2)
+    print(7 / -2)
+    print(7 % -2)
+}
 `}]},{id:"numbers",name:"Money, math, dates",description:"Uses std/math, std/format and std/time: a loan payment, decimal-safe money text, sqrt and date helpers.",entry:"main.vel",files:[{name:"main.vel",source:`import std::format as fmt
 import std::math as math
 import std::time as time

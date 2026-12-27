@@ -129,6 +129,20 @@ const presets = [
     ],
   },
   {
+    id: "sums",
+    name: "List sum lemmas",
+    description: "Uses the std::mathproof sum, append and reverse functions that the v0.88 sum_append and sum_reverse lemmas are about: 10 and 6.",
+    entry: "main.vel",
+    files: [{ name: "main.vel", source: `import mathproof\n\nfn main() {\n    let xs = [1, 2]\n    let ys = [3, 4]\n    print(mathproof::sum(mathproof::append(xs, ys)))\n    print(mathproof::sum(mathproof::reverse([1, 2, 3])))\n}\n` }],
+  },
+  {
+    id: "intdiv",
+    name: "Int division and remainder",
+    description: "Checked / and % truncate toward zero, matching the v0.88 Int division and remainder laws: -7 / 2 is -3 and -7 % 2 is -1.",
+    entry: "main.vel",
+    files: [{ name: "main.vel", source: `fn main() {\n    print(-7 / 2)\n    print(-7 % 2)\n    print(7 / -2)\n    print(7 % -2)\n}\n` }],
+  },
+  {
     id: "numbers",
     name: "Money, math, dates",
     description: "Uses std/math, std/format and std/time: a loan payment, decimal-safe money text, sqrt and date helpers.",

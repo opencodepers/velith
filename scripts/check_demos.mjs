@@ -1461,7 +1461,7 @@ function load(name) {
   }
 
   const presets = ctx.VelithPlayground.PRESETS;
-  check(presets.map((p) => p.id).join(","), "xor,dom,state,treefold,struct,modules,tensor,json,live,ws,errors,collections,sheets,numbers", "playground has the fourteen generated presets");
+  check(presets.map((p) => p.id).join(","), "xor,dom,state,treefold,struct,modules,tensor,json,live,ws,errors,collections,sheets,sums,intdiv,numbers", "playground has the sixteen generated presets");
   const presetExpected = {
     xor: [
       "epoch 0  loss 0.76540389830492",
@@ -1524,6 +1524,8 @@ function load(name) {
       "green x2 = 2",
       "next red: 4",
     ],
+    sums: ["10", "6"],
+    intdiv: ["-3", "-1", "-3", "1"],
     numbers: [
       "payment: 1,580.17",
       "sum 0.1 + 0.2: 0.30",

@@ -2,6 +2,15 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0197: Site frontage moves to v0.88.0 with the shipped release (docs site v0.88.0, 2026-12-27)
+
+Date: 2026-12-27. Status: accepted.
+
+- **Frontage follows the shipped release.** The compiler, proof kernel, specs, README, generated data and playground are already v0.88.0 on main. `docs/site-version.js` now sets `VERSION` and `SITE_RELEASE` to 0.88.0, all static `data-velith-version` labels and the current-release prose from `website-update-v0.88.0.md` read v0.88.0, and the home proof counts and kernel line count match `docs/proof-data.js` (53/421, 4,074 lines). Historical v0.85/v0.86/v0.87 prose and proofs sections stay.
+- **Guards pin both halves.** `scripts/check_site.mjs` sets `SITE_RELEASE` and the site frontage guards to 0.88.0 while the compiler package and README guards expect 0.88.0 and the historical guards stay. Static release assertions in v043-v080 tests now expect 0.88.0; the proofs count assertion moves to 53/421.
+- **New work has readable, real places.** `docs/proofs.html` gets the v0.88 section with the bounded user-enum schema, Int division/remainder/ordering laws and limits, sum lemmas, `E0339` and REPL persistence, plus a refreshed real checker capture. `docs/errors.html` adds a runnable `E0339` card with the exact browser diagnostic and real `:help`/`:save`/`:load`/`:history` transcripts; `docs/language-enums.html` adds v0.88 notes and the spec-50 link. The REPL limits no longer claim there is no history; they state plain local JSON, checker validation, replace-not-merge and no completion/highlighting/in-REPL proof checking.
+- **Rebuilt bundle, same design.** `scripts/build_playground.mjs` adds `sums` and `intdiv` presets; `docs/playground-compiler.js` was rebuilt from v0.88.0. The fixed rail layout, Primer components, three themes and 390 px rules are unchanged; the browser playground has no REPL or proof panel, so live browser runs cover `E0339` compile output, the `sums`/`intdiv` presets and the existing examples, while `enum_induction` and REPL persistence are checked by the proof tests and spec 50.
+
 ## D-0196: Bounded user enum schema, Int division/remainder/ordering, sum lemmas, E0339 and REPL persistence (v0.88.0)
 
 Date: 2026-12-27. Status: accepted. Spec in `docs/spec/50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md`.

@@ -220,7 +220,7 @@ const VENDOR_FILES = [
   "LICENSE.primer-primitives", "LICENSE.primer-css", "LICENSE.primer-view-components", "octicons/LICENSE", "README.md",
 ];
 const VENDOR_VERSIONS = { primitives: "11.10.1", css: "22.3.5", viewComponents: "0.54.0", octicons: "19.44.0" };
-const SITE_RELEASE = "0.87.0";
+const SITE_RELEASE = "0.88.0";
 const HOME_PALETTE = ["#08090B", "#17191E", "#292D34", "#B9BEC8", "#F1F3F7", "#FF5C9A"];
 const ALLOWED_SITE_HEX = new Set([
   ...HOME_PALETTE, "#E9E6DE",
@@ -708,7 +708,7 @@ ok(badMessage.text.includes("error[E0301]"), "docs/runnable.js", "compile error 
 // shipped browser bundle. Success examples must print the shown output and
 // compile-error examples must show the exact real diagnostic text. There is no
 // fixed page list: any page that adds data-run is covered automatically.
-const runnableExpected = { "errors.html": 11, "language-v019.html": 5, "language-enums.html": 3 };
+const runnableExpected = { "errors.html": 12, "language-v019.html": 5, "language-enums.html": 3 };
 let runnablePages = 0, runnableButtons = 0, runnableCompileErrors = 0;
 for (const name of files) {
   const html = fs.readFileSync(path.join(docs, name), "utf8");
@@ -1107,7 +1107,7 @@ const siteFrontage = siteReleaseMatch ? siteReleaseMatch[1] : "";
 const gallerySrc = fs.readFileSync(path.join(docs, "studio-gallery-data.js"), "utf8");
 const galleryVersion = (/["']?version["']?\s*:\s*"([^"]+)"/.exec(gallerySrc) || [])[1];
 ok(siteVersion === SITE_RELEASE, "docs/site-version.js", "version source disagrees with SITE_RELEASE");
-ok(siteFrontage === "0.87.0", "docs/site-version.js", "current site release label must read 0.87.0");
+ok(siteFrontage === "0.88.0", "docs/site-version.js", "current site release label must read 0.88.0");
 ok(/window\.VELITH_SITE_VERSION\s*=/.test(versionSrc), "docs/site-version.js", "version source does not expose VELITH_SITE_VERSION");
 ok(builtData && builtData.version === packageVersion && galleryVersion === packageVersion, "docs/site-version.js", "generated data versions disagree with the compiler package version");
 const homePageHtml = fs.readFileSync(path.join(docs, "index.html"), "utf8");
@@ -1831,8 +1831,8 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// Site frontage is v0.87.0; compiler and docs release is v0.87.0.
-ok(SITE_RELEASE === "0.87.0", "scripts/check_site.mjs", "site release constant is not 0.87.0");
+// Site frontage is v0.88.0; compiler and docs release is v0.88.0.
+ok(SITE_RELEASE === "0.88.0", "scripts/check_site.mjs", "site release constant is not 0.88.0");
 ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.88.0", "compiler/package.json", "compiler version must be 0.88.0 for this release");for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
   ok(text.includes("v0.78.1") || text.includes("0.78.1"), rel, "release notes, spec or docs do not mention site release 0.78.1");
@@ -1922,12 +1922,31 @@ ok(readmeText.includes("49-chain-induction-int-laws-text-helpers-e0338-and-repl.
 ok(proofsHtml.includes("v0.87") && proofsHtml.includes("wide_chain_len_append") && proofsHtml.includes("wide_int_mul_sub_distrib") && proofsHtml.includes("23 theorems / 136 steps") && proofsHtml.includes("77 theorems / 539 steps") && proofsHtml.includes("3379") && proofsHtml.includes("221 explanation claims") && proofsHtml.includes("Chain bridge") && proofsHtml.includes("General enum induction is still open"), "docs/proofs.html", "proofs page does not record v0.87 Chain induction and Int laws");
 ok(proofsHtml.includes("chain_induction") && proofsHtml.includes("clen(cappend(end(), end())) == 1") && proofsHtml.includes("49-chain-induction-int-laws-text-helpers-e0338-and-repl.md") && proofsHtml.includes("48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md"), "docs/proofs.html", "proofs page is missing the Chain rule, the P004 counterexample or spec 48/49 links");
 const errorsHtml87 = fs.readFileSync(path.join(docs, "errors.html"), "utf8");
-for (const needle of ["E0336", "E0337", "E0338", "split_words", "indent_lines", "count_occurrences", "starts_with", "ends_with", "replace_all", "iso_datetime", "days_from_iso", "weekday_name", "velith repl", ":help", ":reset", ":show", ":quit", "--wasm", "no command history", "no completion", "no syntax highlighting", "Proof checking is not run inside the REPL", "browser playground does not include the REPL or a proof panel", "48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md", "49-chain-induction-int-laws-text-helpers-e0338-and-repl.md"]) {
+for (const needle of ["E0336", "E0337", "E0338", "split_words", "indent_lines", "count_occurrences", "starts_with", "ends_with", "replace_all", "iso_datetime", "days_from_iso", "weekday_name", "velith repl", ":help", ":reset", ":show", ":quit", "--wasm", "no completion", "no syntax highlighting", "Proof checking is not run inside the REPL", "browser playground does not include the REPL or a proof panel", "48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md", "49-chain-induction-int-laws-text-helpers-e0338-and-repl.md"]) {
   ok(errorsHtml87.includes(needle), "docs/errors.html", "errors guide is missing v0.86/v0.87 feature or limit text: " + needle);
 }
-for (const needle of ["E0336", "E0337", "E0338", "split_words", "indent_lines", "count_occurrences", "iso_datetime", "days_from_iso", "weekday_name", "starts_with", "ends_with", "replace_all", "chain_induction", "wide_chain_len_append", "velith repl", ":help", ":reset", ":show", ":quit", "--wasm", "general enum induction is still open", "no command history", "no completion", "no syntax highlighting", "no proof checking inside the REPL", "48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md", "49-chain-induction-int-laws-text-helpers-e0338-and-repl.md"]) {
+for (const needle of ["E0336", "E0337", "E0338", "split_words", "indent_lines", "count_occurrences", "iso_datetime", "days_from_iso", "weekday_name", "starts_with", "ends_with", "replace_all", "chain_induction", "wide_chain_len_append", "velith repl", ":help", ":reset", ":show", ":quit", "--wasm", "general enum induction is still open", "no completion", "no syntax highlighting", "no proof checking inside the REPL", "48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md", "49-chain-induction-int-laws-text-helpers-e0338-and-repl.md"]) {
   ok(enumPage.includes(needle), "docs/language-enums.html", "enums guide is missing v0.86/v0.87 feature or limit text: " + needle);
 }
+// v0.88: user enum schema, Int division/remainder/ordering, sum lemmas, E0339 and REPL persistence.
+for (const needle of ["E0339", "shadows an immutable binding", "Cards 07 to 12", "E0339 same-scope shadow", ":history", ":save", ":load", "VELITH_REPL_HISTORY", "persistent history", "plain local JSON", "replaces the session instead of merging", "50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md", "spec chapter 50"]) {
+  ok(errorsHtml87.includes(needle), "docs/errors.html", "errors guide is missing v0.88 E0339 or REPL persistence text: " + needle);
+}
+for (const needle of ["PList", "wide_plist_len_append", "enum_induction", "4074 formatted lines", "E0339", "persistent history", "general enum induction is still open", "spec chapter 50 (v0.88)", "50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md", "playground.html?preset=sums&amp;run=1"]) {
+  ok(enumPage.includes(needle), "docs/language-enums.html", "enums guide is missing v0.88 schema, division, E0339 or persistence text: " + needle);
+}
+for (const needle of ['id="v088"', "enum_induction", "PList", "wide_plist_len_append", "wide_int_div_rem_pos", "wide_int_div_toward_zero", "wide_int_rem_bounds_pos", "sum_append", "sum_reverse", "53 theorems, 421 steps", "20/194", "34 theorems / 159 steps", "20 theorems / 194 steps", "281 explanation claims", "268 explanation claims", "90 theorems / 586 steps", "4074", "E0339", "shadows an immutable binding", "spec chapter 50", "User enum schema and Int division/remainder/ordering (v0.88)", "no machine overflow proof", "playground.html?preset=sums&amp;run=1", "20 theorems, 268 claims", "34 theorems, 281 claims"]) {
+  ok(proofsHtml.includes(needle), "docs/proofs.html", "proofs page is missing v0.88 schema, division, sum, E0339 or count text: " + needle);
+}
+const buildPlaygroundSrc = fs.readFileSync("scripts/build_playground.mjs", "utf8");
+const bundleSrc88 = fs.readFileSync(path.join(docs, "playground-compiler.js"), "utf8");
+ok(/id: "sums"/.test(buildPlaygroundSrc) && /id: "intdiv"/.test(buildPlaygroundSrc) && bundleSrc88.includes("List sum lemmas") && bundleSrc88.includes("Int division and remainder"), "docs/playground-compiler.js", "browser compiler bundle is missing the v0.88 sums/intdiv presets (rebuild scripts/build_playground.mjs)");
+const spec50Path = path.join(docs, "spec", "50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md");
+const spec50 = fs.readFileSync(spec50Path, "utf8");
+ok(spec50.includes("enum_induction") && spec50.includes("wide_plist_len_append") && spec50.includes("idiv") && spec50.includes("sum_append") && spec50.includes("E0339") && spec50.includes(":save") && spec50.includes("4074"), "docs/spec/50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md", "spec 50 is missing v0.88 schema, division, sum, E0339 or REPL persistence rules");
+ok(fs.readFileSync(path.join(docs, "docs", "spec", "50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md"), "utf8") === spec50, "docs/docs/spec/50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md", "spec 50 mirror is not byte-identical");
+ok(fs.readFileSync("docs/spec/README.md", "utf8").includes("50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md") && fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md"), "docs/spec/README.md", "spec index does not list chapter 50");
+ok(readmeText.includes("50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md"), "README.md", "README docs list does not link spec 50");
 const spec38Now87 = fs.readFileSync("docs/spec/38-proofs.md", "utf8");
 ok(spec38Now87 === fs.readFileSync("docs/docs/spec/38-proofs.md", "utf8") && spec38Now87.includes("3379") && spec38Now87.includes("wide_chain_len_append") && spec38Now87.includes("23 theorems / 136 steps") && spec38Now87.includes("77 theorems / 539 steps") && spec38Now87.includes("chain_induction") && spec38Now87.includes("general enum induction is not finished"), "docs/spec/38-proofs.md", "spec 38 or its mirror is missing v0.87 counts or is not byte-identical");
 ok(fs.readFileSync("docs/spec/07-toolchain.md", "utf8").includes("velith repl [--wasm]") && fs.readFileSync("docs/spec/16-error-handling.md", "utf8").includes("E0338") && fs.readFileSync("docs/spec/13-apps-and-stdlib.md", "utf8").includes("text::replace_all"), "docs/spec", "spec chapters 07/13/16 are missing v0.87 REPL, E0338 or text rules");

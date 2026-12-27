@@ -94,7 +94,7 @@ test("v0.82.0 studio page has working controls, live proof state and share actio
     "execCommand(\"copy\")",
     "0.9x CSS",
     "60%",
-    "v0.87.0",
+    "v0.88.0",
   ])
     assert.ok(html.includes(needle), "studio.html has " + needle);
   assert.ok(
@@ -233,8 +233,8 @@ test("v0.82.0 spec, decisions, docs and version are wired", () => {
   const index = read("docs/index.html");
   assert.ok(index.includes('href="studio.html"'), "index rail/footer links the studio");
   assert.ok(index.includes("Animation studio"), "index features the studio");
-  assert.ok(read("docs/start.html").includes("v0.87.0"));
-  assert.ok(read("docs/editors.html").includes("v0.87.0"));
+  assert.ok(read("docs/start.html").includes("v0.88.0"));
+  assert.ok(read("docs/editors.html").includes("v0.88.0"));
   const built = read("docs/built-data.js");
   assert.ok(
     built.includes('"version": "0.88.0"') && built.includes('"entryCount": 34'),
