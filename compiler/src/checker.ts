@@ -1014,6 +1014,15 @@ class Checker {
               `use a new name, for example \`${pattern.name.name}2\`, or declare \`var ${pattern.name.name}\` and assign to it`,
             );
           }
+          if (existing && existing.mutable) {
+            throw err(
+              "E0340",
+              `binding \`${pattern.name.name}\` is already declared as a mutable binding in the same scope`,
+              pattern.name.pos,
+              pattern.name.name.length,
+              `assign to \`${pattern.name.name}\` instead of declaring it again`,
+            );
+          }
           this.bind(pattern.name.name, {
             type,
             mutable: s.kind === "var",

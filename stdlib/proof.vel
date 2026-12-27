@@ -20,15 +20,18 @@ struct Fact {
     formula: Sexp,
 }
 
-// v0.88: one user-declared enum schema shipped in the certificate.
+// v0.88/v0.89: user-declared enum schemas shipped in the certificate.
 // Constructors are schema terms; model functions have one equation per variant.
+// v0.89 holds several independent user enums per proof file and Bool fields.
 struct SchemaVariant {
+    owner: String,
     name: String,
     term: String,
     fields: List<String>,
 }
 
 struct SchemaFn {
+    owner: String,
     name: String,
     ret: String,
     params: List<String>,
@@ -37,7 +40,7 @@ struct SchemaFn {
 }
 
 struct Schema {
-    name: String,
+    names: List<String>,
     variants: List<SchemaVariant>,
     fns: List<SchemaFn>,
 }
@@ -427,9 +430,33 @@ fn binary_ty(
 }
 
 fn empty_schema() -> Schema {
+    let ns: List<String> = []
     let vs: List<SchemaVariant> = []
     let fs: List<SchemaFn> = []
-    return Schema { name: "", variants: vs, fns: fs }
+    return Schema { names: ns, variants: vs, fns: fs }
+}
+
+fn schema_has_enum(s: Schema, name: String) -> Bool {
+    var i = 0
+    while i < len(s.names) {
+        if s.names[i] == name {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn schema_variants_of(s: Schema, owner: String) -> List<SchemaVariant> {
+    let out: List<SchemaVariant> = []
+    var i = 0
+    while i < len(s.variants) {
+        if s.variants[i].owner == owner {
+            push(out, s.variants[i])
+        }
+        i = i + 1
+    }
+    return out
 }
 
 fn schema_variant_index(s: Schema, name: String) -> Int {
@@ -474,7 +501,7 @@ fn proof_type_ok(s: Schema, ty: String) -> Bool {
     if schema_type_ok(ty) {
         return true
     }
-    return s.name != "" && ty == s.name
+    return schema_has_enum(s, ty)
 }
 
 fn ty_of(s: Schema, t: Sexp, vars: List<VarBinding>) -> String {
@@ -499,7 +526,7 @@ fn ty_of(s: Schema, t: Sexp, vars: List<VarBinding>) -> String {
             }
             ci = ci + 1
         }
-        return s.name
+        return v.owner
     }
     let sfi = schema_fn_index(s, h)
     if sfi >= 0 {
@@ -566,7 +593,7 @@ fn ty_of(s: Schema, t: Sexp, vars: List<VarBinding>) -> String {
         }
         return unary_ty(s, t, "List<Nat>", "Nat", vars)
     }
-    if h == "sum" || h == "sum_pos" {
+    if h == "sum" || h == "sum_pos" || h == "product" {
         if n != 1 {
             return "ERR:" + h + " expects 1 argument"
         }
@@ -919,6 +946,12 @@ fn norm_mul(s: Schema, a: Sexp, b: Sexp) -> Sexp {
     if is_nat(y) && nat_val(y) == 0 {
         return nat(0)
     }
+    if is_nat(y) && nat_val(y) == 1 {
+        return x
+    }
+    if is_nat(x) && nat_val(x) == 1 {
+        return y
+    }
     if is_nat(x) {
         let n = nat_val(x)
         if n == 0 {
@@ -1111,6 +1144,18 @@ fn norm_sum_pos(s: Schema, a: Sexp) -> Sexp {
         return norm_add(s, norm_succ(s, arg(x, 1)), norm_sum_pos(s, arg(x, 2)))
     }
     return mk_app("sum_pos", x)
+}
+
+// v0.89 fixed list-product model function: product(nil) = 1, product(cons(x, xs)) = x * product(xs).
+fn norm_product(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    if is_nil(x) {
+        return nat(1)
+    }
+    if head(x) == "cons" {
+        return norm_mul(s, arg(x, 1), norm_product(s, arg(x, 2)))
+    }
+    return mk_app("product", x)
 }
 
 fn norm_map_inc(s: Schema, a: Sexp) -> Sexp {
@@ -1579,8 +1624,21 @@ fn norm_idiv(s: Schema, a: Sexp, b: Sexp) -> Sexp {
             return norm_ineg(s, x)
         }
     }
-    if int_term_known_nonzero(y) && sexp_eq(x, atom("0")) {
-        return atom("0")
+    // v0.89: a negative divisor flips the sign of the quotient under
+    // truncation toward zero: idiv(a, -d) = -idiv(a, d).
+    if head(y) == "ineg" && len(as_list(y)) == 2 && int_term_known_nonzero(arg(y, 1)) {
+        return norm_ineg(s, norm_idiv(s, x, arg(y, 1)))
+    }
+    if int_term_known_nonzero(y) {
+        if sexp_eq(x, atom("0")) {
+            return atom("0")
+        }
+        if sexp_eq(x, y) {
+            return atom("1")
+        }
+        if head(x) == "ineg" && len(as_list(x)) == 2 && sexp_eq(arg(x, 1), y) {
+            return atom("-1")
+        }
     }
     return mk_bin("idiv", x, y)
 }
@@ -1603,8 +1661,21 @@ fn norm_irem(s: Schema, a: Sexp, b: Sexp) -> Sexp {
             return atom("0")
         }
     }
-    if int_term_known_nonzero(y) && sexp_eq(x, atom("0")) {
-        return atom("0")
+    // v0.89: the truncating remainder ignores the divisor sign:
+    // irem(a, -d) = irem(a, d).
+    if head(y) == "ineg" && len(as_list(y)) == 2 && int_term_known_nonzero(arg(y, 1)) {
+        return norm_irem(s, x, arg(y, 1))
+    }
+    if int_term_known_nonzero(y) {
+        if sexp_eq(x, atom("0")) {
+            return atom("0")
+        }
+        if sexp_eq(x, y) {
+            return atom("0")
+        }
+        if head(x) == "ineg" && len(as_list(x)) == 2 && sexp_eq(arg(x, 1), y) {
+            return atom("0")
+        }
     }
     return mk_bin("irem", x, y)
 }
@@ -1717,6 +1788,9 @@ fn norm_sfn(s: Schema, name: String, args: List<Sexp>) -> Sexp {
         return t_fallback(name, normArgs)
     }
     let v = s.variants[vi]
+    if v.owner != fdef.owner {
+        return t_fallback(name, normArgs)
+    }
     let cargs = as_list(first)
     if len(cargs) - 1 != len(v.fields) {
         return t_fallback(name, normArgs)
@@ -1902,6 +1976,9 @@ fn norm_term(s: Schema, t: Sexp) -> Sexp {
     }
     if h == "sum_pos" {
         return norm_sum_pos(s, arg(t, 1))
+    }
+    if h == "product" {
+        return norm_product(s, arg(t, 1))
     }
     if h == "map_inc" {
         return norm_map_inc(s, arg(t, 1))
@@ -3270,7 +3347,7 @@ fn rule_tree_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
 // for every recursive field in order, then proves P(ctor(f0, ..., fn)).
 fn rule_enum_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
     let sch = ctx.schema
-    if sch.name == "" || len(sch.variants) == 0 {
+    if len(sch.names) == 0 || len(sch.variants) == 0 {
         fail(
             ctx,
             "P004",
@@ -3279,43 +3356,38 @@ fn rule_enum_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
         )
         return
     }
-    if len(uses) != len(sch.variants) {
+    let goal = norm_formula(ctx.schema, formula)
+    if head(goal) != "forall" || len(as_list(goal)) != 4 {
+        fail(ctx, "P004", "enum_induction must prove a forall formula", "forall x: <enum>. P(x)")
+        return
+    }
+    let v = as_atom(arg(goal, 1))
+    let ty = as_atom(arg(goal, 2))
+    let body = arg(goal, 3)
+    if !schema_has_enum(sch, ty) {
+        fail(
+            ctx,
+            "P004",
+            "enum_induction needs a forall over a declared schema enum, found " + ty,
+            "forall x: <enum>. P(x)",
+        )
+        return
+    }
+    let variants = schema_variants_of(sch, ty)
+    if len(uses) != len(variants) {
         fail(
             ctx,
             "P005",
-            "enum_induction needs one fact per " + sch.name + " variant (" +
-                from_int(len(sch.variants)) +
+            "enum_induction needs one fact per " + ty + " variant (" + from_int(len(variants)) +
                 "), got " +
                 from_int(len(uses)),
             "using one fact per variant in declaration order",
         )
         return
     }
-    let goal = norm_formula(ctx.schema, formula)
-    if head(goal) != "forall" || len(as_list(goal)) != 4 {
-        fail(
-            ctx,
-            "P004",
-            "enum_induction must prove a forall formula",
-            "forall x: " + sch.name + ". P(x)",
-        )
-        return
-    }
-    let v = as_atom(arg(goal, 1))
-    let ty = as_atom(arg(goal, 2))
-    let body = arg(goal, 3)
-    if ty != sch.name {
-        fail(
-            ctx,
-            "P004",
-            "enum_induction needs a forall over " + sch.name + ", found " + ty,
-            "forall x: " + sch.name + ". P(x)",
-        )
-        return
-    }
     var vi = 0
-    while vi < len(sch.variants) {
-        let variant = sch.variants[vi]
+    while vi < len(variants) {
+        let variant = variants[vi]
         let a = use_formula(ctx, uses, vi)
         if len(a) == 0 {
             return
@@ -3373,7 +3445,7 @@ fn rule_enum_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
         // Consume one implication per recursive field, in declaration order.
         fi = 0
         while fi < len(variant.fields) {
-            if variant.fields[fi] == sch.name {
+            if variant.fields[fi] == ty {
                 if head(cur) != "imp" || len(as_list(cur)) != 3 {
                     fail(
                         ctx,
@@ -3560,7 +3632,7 @@ fn handle_given(ctx: Ctx, info: BlockInfo, name: String, ty: String) {
             ctx,
             "P003",
             "given variable `" + name + "` has unknown type `" + ty + "`",
-            "Nat, List<Nat>, Bool, Int, Tree or Chain",
+            "Nat, List<Nat>, Bool, Int, Tree, Chain or a declared schema enum",
         )
         return
     }
@@ -3969,6 +4041,7 @@ fn schema_variants_from_json(v: json::Json) -> List<SchemaVariant> {
         push(
             out,
             SchemaVariant {
+                owner: jstr(it, "owner"),
                 name: jstr(it, "name"),
                 term: jstr(it, "term"),
                 fields: jstr_list(json::get(it, "fields")),
@@ -3995,6 +4068,7 @@ fn schema_fns_from_json(v: json::Json) -> List<SchemaFn> {
         push(
             out,
             SchemaFn {
+                owner: jstr(it, "owner"),
                 name: jstr(it, "name"),
                 ret: jstr(it, "ret"),
                 params: jstr_list(json::get(it, "params")),
@@ -4014,7 +4088,7 @@ fn schema_from_json(root: json::Json) -> Schema {
     }
     let obj = json::get(root, "schema")
     return Schema {
-        name: jstr(obj, "name"),
+        names: jstr_list(json::get(obj, "names")),
         variants: schema_variants_from_json(json::get(obj, "variants")),
         fns: schema_fns_from_json(json::get(obj, "fns")),
     }

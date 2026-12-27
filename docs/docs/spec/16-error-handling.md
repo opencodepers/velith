@@ -161,6 +161,7 @@ Wasm report the same diagnostic:
 | `E0337` (v0.86) | `error[E0337]: method \`m::S.f\` is private in module \`m\`` | private method called or used as a value from another module |
 | `E0338` (v0.87) | `error[E0338]: match guard must be \`Bool\`, found \`Int\`` with `= help: write a Bool condition after \`if\`, for example \`if n > 0\`` | match arm guard expression is not `Bool`; C and Wasm report the same message and help line |
 | `E0339` (v0.88) | `error[E0339]: let binding \`x\` shadows an immutable binding \`x\` in the same scope` with `= help: use a new name, for example \`x2\`, or declare \`var x\` and assign to it` | same-scope `let`/`var` redeclaration of an immutable binding; C and Wasm report the same message and help line |
+| `E0340` (v0.89) | `error[E0340]: binding \`x\` is already declared as a mutable binding in the same scope` with `= help: assign to \`x\` instead of declaring it again` | same-scope `let`/`var` redeclaration of a mutable binding; C and Wasm report the same message, help line and name span |
 
 `pub(pkg) fn` and `pub(pkg)` on a field are `E0202` (`pub(pkg)` visibility is not supported yet);
 `pub` inside a block, on a proof or on an enum variant is `E0203`. The rules are in chapter 06.

@@ -2,6 +2,17 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0198: Multi-enum/Bool schema, Int edge cases, product lemmas, E0340 and REPL :type (v0.89.0)
+
+Date: 2026-12-27. Status: accepted. Spec in `docs/spec/51-multi-enum-bool-schema-int-edges-product-e0340-repl-type.md`.
+
+- **General enum induction does not have a sound general form yet; extend the bounded schema.** The kernel remains a fixed Velith program with a fixed proof vocabulary. v0.89 widens the certificate schema to several independent enums per proof file, `Bool` fields/params/returns/literals, per-variant owners and globally unique constructor terms, and makes `enum_induction` choose the target enum from the `forall` type. Fields stay `Int`, `Bool` or the owning enum; mutual recursion, type parameters, `Nat`/`String`/`List` fields, nested patterns and `if`/arbitrary expressions in model functions remain rejected with `P013`. Exact limits are rewritten in chapters 50 and 51.
+- **Int edge cases are split between checked laws and stated runtime rules.** The proof kernel adds zero-dividend, self-divisor, unit-divisor and negative-divisor reductions (eleven 2-step theorems); zero divisors stay unreduced and false `idiv(7, 0) == 0`/`irem(7, 0) == 0` fail `P004`. Runtime rules stay `E0331` for zero divisor and `E0330` for overflow (`MIN / -1`, add/sub/mul/negation), `MIN % -1 == 0`, truncation toward zero. The language has no Int floor/ceil division operators, so none are invented; `math::floor`/`math::ceil` are Float only.
+- **Next stdlib gap is `product` plus `sum_map_inc`.** `product` is a real runtime function with empty product 1 and a fixed kernel model function; proved only for nil, zero head and single element, plus `sum_map_inc` with full list induction. `product_append`/`product_reverse` need Nat multiplication associativity/commutativity and stay open.
+- **`E0340` closes silent same-scope mutable redeclaration.** Same-scope redeclaration of a mutable binding throws `E0340` at the new name with an assign-instead help line; C and Wasm share the checker so message, help and span match. The new rule exposed a duplicate `var out` declaration in `stdlib/sig.vel`, removed without semantic change.
+- **REPL `:type` uses the normal front end.** It builds a temporary `let` and reuses `loadProgram` plus `checkProgram`, printing `expr: Type` from the checked `exprTypes` map; empty input is `E0405` and expression errors keep the session. No value printing or signature formatting is added.
+- **Site frontage stays at v0.88.0 this turn.** `docs/site-version.js`, static pages, proofs page and `SITE_RELEASE` remain v0.88.0; `website-update-v0.89.0.md` carries the follow-up strings. Compiler, package, editor, install scripts, generated data and playground bundle move to 0.89.0.
+
 ## D-0197: Site frontage moves to v0.88.0 with the shipped release (docs site v0.88.0, 2026-12-27)
 
 Date: 2026-12-27. Status: accepted.

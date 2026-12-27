@@ -773,3 +773,18 @@ base cases and hold in the Nat/`List<Nat>` model only. Limits: negative `Int`
 sums, machine overflow, `List<Int>` ordering, sorting algorithms and size caps
 are not covered. The file now checks 20 theorems / 194 steps (268 explanation
 claims). See spec chapter 50.
+
+## v0.89 `std::mathproof` `product` and `sum_map_inc`
+
+`stdlib/mathproof.vel` adds a runtime `fn product(xs: List<Int>) -> Int` with
+empty product `1` and a fixed kernel `product` model function. Checked laws:
+`product_nil` (`product(nil) == 1`, 1 step), `product_zero_elem`
+(`product(cons(0, xs)) == 0`, 2 steps), `product_single`
+(`product(cons(x, nil)) == x`, 2 steps) and `sum_map_inc`
+(`sum(map_inc(xs)) == add(sum(xs), len(xs))`, 21 steps). Runtime C and Wasm
+tests cover `product([]) == 1`, `product([2, 3, 4]) == 24`, `product([0, 9]) == 0`
+and `sum(map_inc([1, 2, 3])) == 9`. Limits: proofs are in the Nat/`List<Nat>`
+model only; `product_append`, `product_reverse`, Nat multiplication
+associativity/commutativity, negative lists, machine overflow and size caps
+are not proved. The file now checks 24 theorems / 220 steps (308 explanation
+claims). See spec chapter 51.

@@ -18,11 +18,11 @@ test("v0.62 editor intelligence, CLI anchor default v2, shared LSP count and doc
   }
 
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.88.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.88.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.88.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.88.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.88.0"));
+  assert.equal(pkg.version, "0.89.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.89.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.89.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.89.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.89.0"));
 
   // CLI anchor default v2, v1 opt-in
   const anchorSrc = read("compiler/src/audit_anchor.ts");
@@ -103,7 +103,7 @@ test("v0.62 editor intelligence, CLI anchor default v2, shared LSP count and doc
   const counts = read("scripts/doc_counts.mjs");
   assert.ok(counts.includes("lsp: 203"), "doc_counts has lsp 203");
   assert.ok(counts.includes("anchor: 358"), "doc_counts has anchor 358");
-  assert.ok(counts.includes("EXPECTED_NODE_TESTS = 496"), "doc_counts has node tests 358");
+  assert.ok(counts.includes("EXPECTED_NODE_TESTS = 502"), "doc_counts has node tests 358");
 
   // editors page content and honest limits
   const editors = read("docs/editors.html");
@@ -178,5 +178,5 @@ test("v0.62 editor intelligence, CLI anchor default v2, shared LSP count and doc
   assert.ok(read("CHANGELOG.md").includes("## [0.62.0] - 2026-12-23"), "CHANGELOG keeps 0.62.0");
   const decisions = read("DECISIONS.md");
   assert.ok(decisions.includes("## D-0117:") && decisions.includes("## D-0118:"));
-  assert.ok(read("docs/built-data.js").includes('"version":"0.88.0"') || read("docs/built-data.js").includes('"version": "0.88.0"'), "built-data version is 0.88.0");
+  assert.ok(read("docs/built-data.js").includes('"version":"0.89.0"') || read("docs/built-data.js").includes('"version": "0.89.0"'), "built-data version is 0.89.0");
 });

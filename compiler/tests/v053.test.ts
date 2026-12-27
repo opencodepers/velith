@@ -176,13 +176,13 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
 
   // Package, version and tests wiring.
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.88.0");
+  assert.equal(pkg.version, "0.89.0");
   assert.equal(pkg.scripts["test:passkeys"], "node ../scripts/test_passkeys.mjs");
   assert.ok(pkg.scripts.test.includes("test_passkeys.mjs"), "npm test includes test_passkeys.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.88.0"'), "driver VERSION is 0.88.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.88.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.88.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.88.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.89.0"'), "driver VERSION is 0.89.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.89.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.89.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.89.0"));
   const testScript = read("scripts/test_passkeys.mjs");
   for (const needle of [
     "class SoftwareAuthenticator",
@@ -301,5 +301,5 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
   assert.ok(read("CHANGELOG.md").includes("Passkeys (WebAuthn)") && read("CHANGELOG.md").includes("audit-verify"), "CHANGELOG lists v0.53.0 work");
   assert.ok(read("TASKS.md").includes("Release v0.82.0"), "TASKS records Release v0.82.0");
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"), "PROGRESS is v0.82.0");
-  assert.ok(read("docs/built-data.js").includes("0.88.0"), "built-data version is 0.88.0");
+  assert.ok(read("docs/built-data.js").includes("0.89.0"), "built-data version is 0.89.0");
   assert.ok(read("docs/start.html").includes("v0.88.0"), "start page is v0.88.0");});

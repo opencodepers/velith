@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> **Status: early development — v0.88.0, released 27 December 2026.**
+> **Status: early development — v0.89.0, released 27 December 2026.**
 >
 > - One source compiles to native C and WebAssembly, with strings, lists,
 >   structs, generic functions, modules with `pub` visibility, `Result`/`Option`, and managed memory.
@@ -18,16 +18,17 @@ from one codebase.
 > - Tools: `velith fmt`, `lint`, `test`, `prove` and `explain`, a language
 >   server, a package manager, a browser playground and a format-and-run studio.
 > - Known limits: proofs cover Nat, Bool, Int, Tree, a fixed Chain type and a
->   bounded user-enum schema (one enum per proof, Int/self fields, single-match
->   structural model functions; there is still no general enum induction;
->   v0.88 adds `enum_induction`, Int division/remainder/ordering laws, the sum
->   lemmas and `E0339`; v0.87 adds Chain `chain_induction`; v0.85 checks
->   `sorted_cons` and the `[2, 1]` counterexample but no sorting algorithm
->   theorem; Int laws are proved over the mathematical Int model, without
->   machine overflow); `match` guards do not count toward exhaustiveness
->   and guard-dependent reachability is not decided statically; overflow and
->   stack safety are unproved; phone, screen-reader, hardware-GPU and macOS
->   checks are not done.
+>   bounded user-enum schema (several independent enums per proof, Int/Bool/self
+>   fields, single-match structural model functions; there is still no general
+>   enum induction; v0.89 adds multi-enum/Bool schema, Int edge laws with
+>   runtime rules, `product`/`sum_map_inc`, `E0340` and REPL `:type`; v0.88 adds
+>   `enum_induction`, Int division/remainder/ordering laws, the sum lemmas and
+>   `E0339`; v0.87 adds Chain `chain_induction`; v0.85 checks `sorted_cons` and
+>   the `[2, 1]` counterexample but no sorting algorithm theorem; Int laws are
+>   proved over the mathematical Int model, without machine overflow); `match`
+>   guards do not count toward exhaustiveness and guard-dependent reachability
+>   is not decided statically; overflow and stack safety are unproved; phone,
+>   screen-reader, hardware-GPU and macOS checks are not done.
 >
 > [All releases](https://github.com/opencodepers/velith/releases) · [CHANGELOG](CHANGELOG.md)
 
@@ -399,16 +400,22 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.88.0)
+## What works today (v0.89.0)
 
-Current capabilities are listed below. v0.88.0 adds a bounded user-enum
+Current capabilities are listed below. v0.89.0 extends the bounded user-enum
+schema to several independent enums and `Bool` (`BList`, `wide_two_enums`;
+general enum induction is still open and the exact limits are in spec chapters
+50 and 51), adds the remaining Int division/remainder edge laws with stated
+runtime rules (`E0331` zero divisor, `E0330` overflow, no Int floor/ceil
+operators; false `idiv(7, 0) == 0` and `irem(7, 0) == 0` fail `P004`), adds
+`product` and `sum_map_inc` to `stdlib/mathproof.vel`, the named `E0340`
+same-scope mutable redeclaration diagnostic (same message, help and span on C
+and Wasm) and REPL `:type <expr>`. Earlier: v0.88.0 added a bounded user-enum
 schema for proof induction (`enum_induction`, `PList` in `stdlib/wideproof.vel`,
-`wide_plist_len_append`; general enum induction is still open and the exact
-limits are in spec chapter 50), checked Int division/remainder/ordering laws
-with `P004` false-claim evidence, the `sum_append`/`sum_reverse` list-sum
-lemmas in `stdlib/mathproof.vel`, the named `E0339` same-scope shadow
-diagnostic (same message and help on C and Wasm) and persistent REPL history
-with `:save`/`:load`. Earlier releases: v0.87.0 added the sound `Chain` subset
+`wide_plist_len_append`), checked Int division/remainder/ordering laws with
+`P004` false-claim evidence, the `sum_append`/`sum_reverse` list-sum lemmas in
+`stdlib/mathproof.vel`, the `E0339` same-scope shadow diagnostic and persistent
+REPL history with `:save`/`:load`. Earlier releases: v0.87.0 added the sound `Chain` subset
 of enum induction (`chain_induction` plus the compiled Chain bridge), five Int
 laws (`wide_int_mul_sub_distrib`, `wide_int_mul_sub_distrib_left`,
 `wide_int_mul_neg_neg`, `wide_int_mul_neg_one`, `wide_int_add_sub_right`),
@@ -1142,6 +1149,7 @@ library, debugger, language server and foreign packages. See
 - [Int multiplication laws, field and method visibility and stdlib helpers (spec 48, v0.86.0)](docs/spec/48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md)
 - [Chain induction, Int laws, text helpers, E0338 and the REPL (spec 49, v0.87.0)](docs/spec/49-chain-induction-int-laws-text-helpers-e0338-and-repl.md)
 - [User enum schema induction, Int division/remainder/ordering, sum lemmas, E0339 and REPL persistence (spec 50, v0.88.0)](docs/spec/50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md)
+- [Multi-enum/Bool schema, Int division edge cases, product and sum_map_inc, E0340 and REPL :type (spec 51, v0.89.0)](docs/spec/51-multi-enum-bool-schema-int-edges-product-e0340-repl-type.md)
 - [HTTP server walkthrough](docs/server.html)
 - [Public-key signatures](docs/signatures.html)
 - [TLS 1.3 handshake layer](docs/tls.html)
