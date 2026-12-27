@@ -1,5 +1,12 @@
 # Tasks
 
+## Site patch: v0.84.0 frontage update (2026-12-26)
+
+- [x] Move `docs/site-version.js` (`VERSION` and `SITE_RELEASE`), the 56 static `data-velith-version` labels on 33 pages and the listed current-release prose strings to v0.84.0; keep historical v0.82/v0.83 sentences.
+- [x] Update `scripts/check_site.mjs` `SITE_RELEASE`, `siteFrontage` guard and comments to 0.84.0; keep the compiler and README guards.
+- [x] Update the old release assertions in `compiler/tests` v031-v081 to 0.84.0.
+- [x] Run `node scripts/check_site.mjs`, `node scripts/check_demos.mjs` and the Node test suite; open PR, merge when green, verify the live page at 1440 and 390 px. No new tag.
+
 ## Release v0.84.0 checked integers, recursion limit and Int induction (2026-12-26)
 
 - [x] Always-checked Int arithmetic on C and Wasm with `E0330` overflow and `E0331` divide/remainder by zero, file/line messages, boundary tests for add/sub/mul/div/rem/negation.
