@@ -136,7 +136,7 @@ test("v0.54 DKIM signing, verifier, suppression and deliverability wiring", () =
 
   const emailPage = read("docs/email.html");
   for (const needle of [
-    "v0.84.0",
+    "v0.85.0",
     "Deliverability: DKIM, SPF and DMARC",
     "UNVERIFIED:",
     "no send against a real mail provider or a real domain has been done here",
@@ -165,7 +165,7 @@ test("v0.54 DKIM signing, verifier, suppression and deliverability wiring", () =
     "off-machine anchor copy",
     "143 checks",
     "92 checks",
-    "Protected now (v0.84.0)",
+    "Protected now (v0.85.0)",
   ]) {
     assert.ok(emailPage.includes(needle), `docs/email.html contains ${needle}`);
   }
@@ -228,5 +228,5 @@ test("v0.54 DKIM signing, verifier, suppression and deliverability wiring", () =
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"), "PROGRESS is v0.82.0");
   assert.ok(read("PROGRESS.md").includes("### v0.54.0: DKIM signing, verifier, suppression and deliverability"), "PROGRESS lists v0.54.0");
   assert.ok(read("docs/built-data.js").includes("0.85.0"), "built-data version is 0.85.0");
-  assert.ok(read("docs/start.html").includes("v0.84.0"), "start page is v0.84.0");  assert.ok(read("docs/spec/29-passkeys-audit-chain.md").startsWith("# 29. Passkeys, audit hash chain and email-change warning (v0.53.0)"), "spec chapter 29 keeps its historical version title");
+  assert.ok(read("docs/start.html").includes("v0.85.0"), "start page is v0.85.0");  assert.ok(read("docs/spec/29-passkeys-audit-chain.md").startsWith("# 29. Passkeys, audit hash chain and email-change warning (v0.53.0)"), "spec chapter 29 keeps its historical version title");
 });

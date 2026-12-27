@@ -144,7 +144,7 @@ test("v0.49 Argon2id, TOTP two-factor auth, QR, readable docs tables and release
   for (const needle of [
     "stack-mobile",
     'data-label="Area"',
-    'data-label="Protected now (v0.84.0)"',
+    'data-label="Protected now (v0.85.0)"',
     'data-label="Still not"',
     "Argon2id v1.3",
     "m=65536 KiB (64 MiB), t=3, p=1",
@@ -159,7 +159,7 @@ test("v0.49 Argon2id, TOTP two-factor auth, QR, readable docs tables and release
     "140–190 ms",
     "66,816 KiB",
     "spec chapter 25",
-    "v0.84.0",
+    "v0.85.0",
   ]) {
     assert.ok(authPage.includes(needle), `docs/auth.html contains ${needle}`);
   }
@@ -226,4 +226,4 @@ test("v0.49 Argon2id, TOTP two-factor auth, QR, readable docs tables and release
   assert.ok(read("DECISIONS.md").includes("## D-0074:"), "DECISIONS records D-0074");
   assert.ok(read("DECISIONS.md").includes("## D-0075:"), "DECISIONS records D-0075");
   assert.ok(read("docs/built-data.js").includes("0.85.0"), "built-data version is 0.85.0");
-  assert.ok(read("docs/start.html").includes("v0.84.0"), "start page is v0.84.0");});
+  assert.ok(read("docs/start.html").includes("v0.85.0"), "start page is v0.85.0");});

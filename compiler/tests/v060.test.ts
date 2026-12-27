@@ -141,7 +141,7 @@ test("v0.60 compact Merkle-chunk audit anchors v2, proofs, mixed ledger, server 
     "1,563",
     "2 KB",
     "178 checks",
-    "0.84.0",
+    "0.85.0",
   ]) {
     assert.ok(anchorsHtml.includes(needle), `anchors.html covers ${needle}`);
   }

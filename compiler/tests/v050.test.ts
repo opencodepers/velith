@@ -142,13 +142,13 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
     "mailq.json",
     "stack-mobile",
     'data-label="Area"',
-    'data-label="Protected now (v0.84.0)"',
+    'data-label="Protected now (v0.85.0)"',
     'data-label="Still not"',
     "57 checks",
     "92 checks",
     "74 checks",
     "spec chapter 26",
-    "v0.84.0",
+    "v0.85.0",
   ]) {
     assert.ok(emailPage.includes(needle), `docs/email.html contains ${needle}`);
   }
@@ -162,7 +162,7 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
   }
   const authPage = read("docs/auth.html");
   for (const needle of [
-    'data-label="Protected now (v0.84.0)"',
+    'data-label="Protected now (v0.85.0)"',
     "bounce",
     "SPF, DKIM and DMARC",
     "not tamper-evident",
@@ -172,7 +172,7 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
     "encrypted at rest",
     "spec chapter 26",
     "email.html",
-    "v0.84.0",
+    "v0.85.0",
   ]) {
     assert.ok(authPage.includes(needle), `docs/auth.html contains ${needle}`);
   }
@@ -258,4 +258,4 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
     assert.ok(read("DECISIONS.md").includes(`## ${d}:`), `DECISIONS records ${d}`);
   }
   assert.ok(read("docs/built-data.js").includes("0.85.0"), "built-data version is 0.85.0");
-  assert.ok(read("docs/start.html").includes("v0.84.0"), "start page is v0.84.0");});
+  assert.ok(read("docs/start.html").includes("v0.85.0"), "start page is v0.85.0");});

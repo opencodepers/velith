@@ -79,7 +79,7 @@ test("v0.48 security headers, shared rate limits, moderation and release wiring"
   const authPage = read("docs/auth.html");
   for (const needle of [
     "What is protected now, what is still not",
-    "Protected now (v0.84.0)",
+    "Protected now (v0.85.0)",
     "Still not",
     "not tamper-evident",
     "no appeal flow",
@@ -88,16 +88,16 @@ test("v0.48 security headers, shared rate limits, moderation and release wiring"
     "--https-redirect",
     "ratelimit.json",
     "271 checks",
-    "v0.84.0",
+    "v0.85.0",
   ]) {
     assert.ok(authPage.includes(needle), `docs/auth.html contains ${needle}`);
   }
   const chatHtml = read("docs/chat.html");
-  for (const needle of ["v0.84.0", "/admin", "/app.css", "/app.js", "ratelimit.json", "10 messages per 10 seconds"]) {
+  for (const needle of ["v0.85.0", "/admin", "/app.css", "/app.js", "ratelimit.json", "10 messages per 10 seconds"]) {
     assert.ok(chatHtml.includes(needle), `docs/chat.html contains ${needle}`);
   }
   const deploy = read("docs/deploy.html");
-  for (const needle of ["v0.84.0", "--https-redirect", "--admin-file", "ratelimit.json", "max-age=300"]) {
+  for (const needle of ["v0.85.0", "--https-redirect", "--admin-file", "ratelimit.json", "max-age=300"]) {
     assert.ok(deploy.includes(needle), `docs/deploy.html contains ${needle}`);
   }
   const spec = read("docs/spec/24-moderation.md");
@@ -152,4 +152,4 @@ test("v0.48 security headers, shared rate limits, moderation and release wiring"
   assert.ok(read("PROGRESS.md").includes("v0.48.0: safe for the public internet"), "PROGRESS records v0.48 work");
   assert.ok(read("DECISIONS.md").includes("## D-0072:"), "DECISIONS records D-0072");
   assert.ok(read("docs/built-data.js").includes("0.85.0"), "built-data version is 0.48.0");
-  assert.ok(read("docs/start.html").includes("v0.84.0"), "start page is v0.48.0");});
+  assert.ok(read("docs/start.html").includes("v0.85.0"), "start page is v0.48.0");});
