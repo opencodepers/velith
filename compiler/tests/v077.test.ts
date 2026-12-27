@@ -45,7 +45,7 @@ test("v0.82.0 four real Velith scenes compile to separate Wasm and are listed in
   assert.ok(orbit.includes("Slow orbit") && orbit.includes("orbit_ang = tc * 0.785398 + blend_f * 1.10") && orbit.includes("web::record_stop(c, \"studio-orbit-loop.webm\")"));
   assert.ok(rain.includes("gl_PointSize = clamp(a_meta.x * u_px * 2.2") && ember.includes("gl_PointSize = clamp(a_meta.x * u_px /") && read("demos/studio.vel").includes("abs(p.x) * 1.9 + abs(p.y)"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.85.0"') && built.includes('"entryCount": 34'), "built data is 0.85.0 with 34 entries");
+  assert.ok(built.includes('"version": "0.86.0"') && built.includes('"entryCount": 34'), "built data is 0.85.0 with 34 entries");
   for (const name of ["studio.wasm", "studio_rain.wasm", "studio_ember.wasm", "studio_orbit.wasm", "demos/studio_rain.vel", "demos/studio_ember.vel", "demos/studio_orbit.vel"])
     assert.ok(built.includes(name), "built data lists " + name);
 });
@@ -111,7 +111,7 @@ test("v0.82.0 studio page switches scenes without reload and records real WebM w
 test("v0.82.0 browser harness validates the real recording and all four scenes", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.85.0"',
+    'version: "0.86.0"',
     "function analyzeWebm(file, expectW, expectH)",
     "async function studioScenesTest",
     "report.studioScenes = await studioScenesTest(browser, base)",
@@ -165,7 +165,7 @@ test("v0.82.0 crashed-turn fixes are in place with real regression counts", () =
   assert.equal((hardening.match(/connection: "close"/g) || []).length, 2, "both hardening fetch helpers send connection close");
   const counts = read("scripts/doc_counts.mjs");
   assert.ok(counts.includes("dkim: 143,"), "dkim expected checks are 143");
-  assert.ok(counts.includes("EXPECTED_NODE_TESTS = 481"), "node test count is 446");
+  assert.ok(counts.includes("EXPECTED_NODE_TESTS = 486"), "node test count is 446");
   for (const rel of ["docs/email.html", "docs/spec/30-dkim-suppression.md", "docs/docs/spec/30-dkim-suppression.md", "docs/spec/31-rsa-signing.md", "docs/docs/spec/31-rsa-signing.md"])
     assert.ok(read(rel).includes("143 checks"), rel + " names 143 dkim checks");
   const tasks = read("TASKS.md");
@@ -207,19 +207,19 @@ test("v0.82.0 spec, decisions, docs and version are wired", () => {
       changelog.includes('connection: "close"') &&
       changelog.includes("captureStream(0)"),
   );
-  assert.ok(read("README.md").includes("## What works today (v0.85.0)") && read("CHANGELOG.md").includes("Record 8 s loop"));
+  assert.ok(read("README.md").includes("## What works today (v0.86.0)") && read("CHANGELOG.md").includes("Record 8 s loop"));
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"));
   assert.ok(read("TASKS.md").includes("## Release v0.79.0 Scenes as code you can change"));
   assert.ok(read("docs/index.html").includes("cold night rain") && read("docs/index.html").includes("WebM"));
   assert.ok(read("docs/start.html").includes("v0.85.0"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.85.0"') && built.includes('"entryCount": 34'));
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.85.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.85.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.85.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.85.0") && read("scripts/install.ps1").includes("0.85.0"));
+  assert.ok(built.includes('"version": "0.86.0"') && built.includes('"entryCount": 34'));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.86.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.86.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.86.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.86.0") && read("scripts/install.ps1").includes("0.86.0"));
   const check = read("scripts/check_site.mjs");
-  assert.ok(check.includes("compiler version must be 0.85.0"));
+  assert.ok(check.includes("compiler version must be 0.86.0"));
   assert.ok(check.includes('missing studio scene option') && check.includes("studio recorder controls have no 390 px phone layout rules"));
-  assert.ok(read("tools/webgl-check.mjs").includes('version: "0.85.0"'));
+  assert.ok(read("tools/webgl-check.mjs").includes('version: "0.86.0"'));
 });

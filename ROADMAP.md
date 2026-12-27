@@ -36,11 +36,13 @@ phases.
 - A release is made only when CI passes.
 - Unfinished features are marked experimental in the release notes.
 
-Recent release: **v0.85.0 (27 December 2026)** adds end-to-end top-level `pub`
-visibility with named `E0333`/`E0334`/`E0335` private errors, the `sorted`
-proof predicate with `sorted_cons` and the tested `[2, 1]` counterexample,
-`std::text` `repeat`/`trim_start`/`trim_end`/`split_lines`, and clean
-`E0330`/`E0331`/`E0332` lines from the Wasm CLI. Spec chapter 47.
-Next: a debugger, more standard library and broader proof coverage.
+Recent release: **v0.86.0 (27 December 2026)** adds six checked Int
+multiplication laws, `pub` on struct fields and methods with named
+`E0336`/`E0337` private errors, `std::text`
+`split_words`/`indent_lines`/`count_occurrences` and `std::time`
+`iso_datetime`/`days_from_iso`/`weekday_name`. Earlier v0.85.0 added top-level
+`pub` visibility (`E0333`/`E0334`/`E0335`) and the `sorted`-list proofs. Spec
+chapter 48. Next: a debugger, general enum induction and more standard
+library.
 
 See [CHANGELOG.md](CHANGELOG.md) for released changes.

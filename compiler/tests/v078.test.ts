@@ -100,7 +100,7 @@ test("v0.82.0 four committed GIFs are real GIF89a 320 px 100-frame 12.5 fps loop
 
 test("v0.82.0 gallery data is generated from real files and the clip check fails on missing, wrong-duration and mismatched entries", () => {
   const data = gallery();
-  assert.equal(data.version, "0.85.0");
+  assert.equal(data.version, "0.86.0");
   assert.equal(data.generatedBy, "scripts/build_studio_gallery.mjs");
   assert.equal(data.entryCount, 4);
   for (const entry of data.entries) {
@@ -178,7 +178,7 @@ test("v0.82.0 gallery data is generated from real files and the clip check fails
 test("v0.82.0 browser harness records all scenes and reads the real downloaded GIF bytes", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.85.0"',
+    'version: "0.86.0"',
     "function analyzeGif(file, expectW = 320)",
     "const recordScenes = [[\"sunset\", \"Sunset crystal\", \"demos/studio.vel\"], [\"rain\", \"Cold night rain\", \"demos/studio_rain.vel\"], [\"ember\", \"Warm ember ring\", \"demos/studio_ember.vel\"], [\"orbit\", \"Slow orbit\", \"demos/studio_orbit.vel\"]]",
     "await page.click(\"#st-gif\")",
@@ -228,19 +228,19 @@ test("v0.82.0 spec, decisions, docs, built data and version are wired", () => {
   for (const id of ["D-0161:", "D-0162:", "D-0163:"]) assert.ok(decisions.includes("## " + id), "DECISIONS has " + id);
   const changelog = read("CHANGELOG.md");
   assert.ok(changelog.includes("## [0.82.0] - 2026-12-25") && changelog.includes("GIF89a") && changelog.includes("1,663,491") && changelog.includes("1,902,440"));
-  assert.ok(read("README.md").includes("## What works today (v0.85.0)"));
+  assert.ok(read("README.md").includes("## What works today (v0.86.0)"));
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"));
   assert.ok(read("TASKS.md").includes("## Release v0.79.0 Scenes as code you can change"));
-  assert.ok(read("scripts/doc_counts.mjs").includes("EXPECTED_NODE_TESTS = 481"));
+  assert.ok(read("scripts/doc_counts.mjs").includes("EXPECTED_NODE_TESTS = 486"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.85.0"') && built.includes('"entryCount": 34'), "built data is 0.85.0 with 34 entries");
+  assert.ok(built.includes('"version": "0.86.0"') && built.includes('"entryCount": 34'), "built data is 0.85.0 with 34 entries");
   assert.ok(built.includes("generated studio gallery") && built.includes("in-page GIF89a LZW encoder") && built.includes("studio_orbit.wasm"), "built data studio entry mentions the generated gallery, GIF encoder and orbit wasm");
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.85.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.85.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.85.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.85.0") && read("scripts/install.ps1").includes("0.85.0"));
-  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.85.0"));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.86.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.86.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.86.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.86.0") && read("scripts/install.ps1").includes("0.86.0"));
+  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.86.0"));
   for (const page of ["docs/studio.html", "docs/start.html"])
     assert.ok(read(page).includes("0.85.0"), page + " is at 0.85.0");
-  assert.ok(gallery().version === "0.85.0" && read("docs/studio-gallery.html").includes("studio-gallery-data.js"), "studio gallery renders generated 0.85.0 data");
+  assert.ok(gallery().version === "0.86.0" && read("docs/studio-gallery.html").includes("studio-gallery-data.js"), "studio gallery renders generated 0.85.0 data");
 });

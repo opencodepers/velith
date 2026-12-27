@@ -32,6 +32,11 @@ fn wide_ineg(a: Int) -> Int {
     return 0 - a
 }
 
+// Integer multiplication on checked Int values (v0.86).
+fn wide_imul(a: Int, b: Int) -> Int {
+    return a * b
+}
+
 fn wide_add_nat(a: Int, b: Int) -> Int {
     return a + b
 }
@@ -252,4 +257,109 @@ proof wide_int_add_comm about wide_iadd {
         }
     }
     step main: forall a: Int. forall b: Int. iadd(a, b) == iadd(b, a) by int_induction using base, up, down
+}
+
+// Integer multiplication laws, proved with the v0.86 sign/distribution
+// normalization and int_induction. No new axiom is added; imul is the fixed
+// kernel multiplication over the mathematical Int model.
+proof wide_int_mul_comm about wide_imul {
+    theorem forall a: Int. forall b: Int. imul(a, b) == imul(b, a)
+    step base: forall b: Int. imul(0, b) == imul(b, 0) by intro {
+        given b: Int
+        step body: imul(0, b) == imul(b, 0) by reduce
+    }
+    step up: forall a: Int. (forall b: Int. imul(a, b) == imul(b, a)) -> (forall b: Int. imul(iadd(a, 1), b) == imul(b, iadd(a, 1))) by intro {
+        given a: Int
+        assume ih: forall b: Int. imul(a, b) == imul(b, a)
+        step inner: forall b: Int. imul(iadd(a, 1), b) == imul(b, iadd(a, 1)) by intro {
+            given b: Int
+            step h: imul(a, b) == imul(b, a) by forall_elim using ih with b
+            step marker: iadd(imul(b, a), b) == iadd(imul(b, a), b) by refl
+            step body: iadd(imul(a, b), b) == iadd(imul(b, a), b) by subst using h, marker
+        }
+    }
+    step down: forall a: Int. (forall b: Int. imul(a, b) == imul(b, a)) -> (forall b: Int. imul(isub(a, 1), b) == imul(b, isub(a, 1))) by intro {
+        given a: Int
+        assume ih: forall b: Int. imul(a, b) == imul(b, a)
+        step inner: forall b: Int. imul(isub(a, 1), b) == imul(b, isub(a, 1)) by intro {
+            given b: Int
+            step h: imul(a, b) == imul(b, a) by forall_elim using ih with b
+            step marker: iadd(imul(b, a), ineg(b)) == iadd(imul(b, a), ineg(b)) by refl
+            step body: iadd(imul(a, b), ineg(b)) == iadd(imul(b, a), ineg(b)) by subst using h, marker
+        }
+    }
+    step main: forall a: Int. forall b: Int. imul(a, b) == imul(b, a) by int_induction using base, up, down
+}
+
+proof wide_int_mul_assoc about wide_imul {
+    theorem forall a: Int. forall b: Int. forall c: Int. imul(imul(a, b), c) == imul(a, imul(b, c))
+    step base: forall b: Int. forall c: Int. imul(imul(0, b), c) == imul(0, imul(b, c)) by intro {
+        given b: Int
+        given c: Int
+        step body: imul(imul(0, b), c) == imul(0, imul(b, c)) by reduce
+    }
+    step up: forall a: Int. (forall b: Int. forall c: Int. imul(imul(a, b), c) == imul(a, imul(b, c))) -> (forall b: Int. forall c: Int. imul(imul(iadd(a, 1), b), c) == imul(iadd(a, 1), imul(b, c))) by intro {
+        given a: Int
+        assume ih: forall b: Int. forall c: Int. imul(imul(a, b), c) == imul(a, imul(b, c))
+        step inner: forall b: Int. forall c: Int. imul(imul(iadd(a, 1), b), c) == imul(iadd(a, 1), imul(b, c)) by intro {
+            given b: Int
+            step inner2: forall c: Int. imul(imul(iadd(a, 1), b), c) == imul(iadd(a, 1), imul(b, c)) by intro {
+                given c: Int
+                step h1: forall c: Int. imul(imul(a, b), c) == imul(a, imul(b, c)) by forall_elim using ih with b
+                step h: imul(imul(a, b), c) == imul(a, imul(b, c)) by forall_elim using h1 with c
+                step marker: iadd(imul(a, imul(b, c)), imul(b, c)) == iadd(imul(a, imul(b, c)), imul(b, c)) by refl
+                step body: iadd(imul(imul(a, b), c), imul(b, c)) == iadd(imul(a, imul(b, c)), imul(b, c)) by subst using h, marker
+            }
+        }
+    }
+    step down: forall a: Int. (forall b: Int. forall c: Int. imul(imul(a, b), c) == imul(a, imul(b, c))) -> (forall b: Int. forall c: Int. imul(imul(isub(a, 1), b), c) == imul(isub(a, 1), imul(b, c))) by intro {
+        given a: Int
+        assume ih: forall b: Int. forall c: Int. imul(imul(a, b), c) == imul(a, imul(b, c))
+        step inner: forall b: Int. forall c: Int. imul(imul(isub(a, 1), b), c) == imul(isub(a, 1), imul(b, c)) by intro {
+            given b: Int
+            step inner2: forall c: Int. imul(imul(isub(a, 1), b), c) == imul(isub(a, 1), imul(b, c)) by intro {
+                given c: Int
+                step h1: forall c: Int. imul(imul(a, b), c) == imul(a, imul(b, c)) by forall_elim using ih with b
+                step h: imul(imul(a, b), c) == imul(a, imul(b, c)) by forall_elim using h1 with c
+                step marker: iadd(imul(a, imul(b, c)), ineg(imul(b, c))) == iadd(imul(a, imul(b, c)), ineg(imul(b, c))) by refl
+                step body: iadd(imul(imul(a, b), c), ineg(imul(b, c))) == iadd(imul(a, imul(b, c)), ineg(imul(b, c))) by subst using h, marker
+            }
+        }
+    }
+    step main: forall a: Int. forall b: Int. forall c: Int. imul(imul(a, b), c) == imul(a, imul(b, c)) by int_induction using base, up, down
+}
+
+proof wide_int_mul_distrib about wide_imul {
+    theorem forall a: Int. forall b: Int. forall c: Int. imul(a, iadd(b, c)) == iadd(imul(a, b), imul(a, c))
+    step main: forall a: Int. forall b: Int. forall c: Int. imul(a, iadd(b, c)) == iadd(imul(a, b), imul(a, c)) by intro {
+        given a: Int
+        given b: Int
+        given c: Int
+        step body: imul(a, iadd(b, c)) == iadd(imul(a, b), imul(a, c)) by reduce
+    }
+}
+
+proof wide_int_mul_zero about wide_imul {
+    theorem forall a: Int. imul(a, 0) == 0
+    step main: forall a: Int. imul(a, 0) == 0 by intro {
+        given a: Int
+        step body: imul(a, 0) == 0 by reduce
+    }
+}
+
+proof wide_int_mul_one about wide_imul {
+    theorem forall a: Int. imul(1, a) == a
+    step main: forall a: Int. imul(1, a) == a by intro {
+        given a: Int
+        step body: imul(1, a) == a by reduce
+    }
+}
+
+proof wide_int_mul_neg about wide_imul {
+    theorem forall a: Int. forall b: Int. imul(ineg(a), b) == ineg(imul(a, b))
+    step main: forall a: Int. forall b: Int. imul(ineg(a), b) == ineg(imul(a, b)) by intro {
+        given a: Int
+        given b: Int
+        step body: imul(ineg(a), b) == ineg(imul(a, b)) by reduce
+    }
 }

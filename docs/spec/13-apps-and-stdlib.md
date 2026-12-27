@@ -95,6 +95,9 @@ v0.85 adds four pure Velith text helpers (C and Wasm, ASCII byte semantics):
 | `text::trim_start` | `(String) -> String` | Removes leading ASCII space, tab, LF and CR. Does not strip other Unicode spaces and leaves trailing bytes alone. |
 | `text::trim_end` | `(String) -> String` | Removes trailing ASCII space, tab, LF and CR. Does not strip other Unicode spaces and leaves leading bytes alone. |
 | `text::split_lines` | `(String) -> List<String>` | Splits on LF; removes one CR just before LF. Empty input gives `[]`; a trailing LF adds no final empty line. A bare CR is not a line break and Unicode line separators are not recognized. |
+| `text::split_words` (v0.86) | `(String) -> List<String>` | Splits on runs of ASCII space, tab, LF and CR. Empty or whitespace-only input gives `[]`; other Unicode spaces are not separators. |
+| `text::indent_lines` (v0.86) | `(String, String) -> String` | Prefixes every LF-delimited line. `""` gives `""`; CRLF and a trailing LF are kept byte for byte; no prefix after a final LF; a bare CR is not a line break. |
+| `text::count_occurrences` (v0.86) | `(String, String) -> Int` | Counts non-overlapping byte matches; an empty needle gives 0. |
 
 ### Number formatting (`std::format`, v0.32)
 
@@ -154,6 +157,9 @@ still works on Wasm, but a call to `time::sleep_ms` gives E0401.
 | `weekday` | `(Int) -> Int` | Weekday for days since epoch: 0 = Sunday to 6 = Saturday. |
 | `iso_date` | `(Int) -> String` | ISO date for days since epoch: `iso_date(0)` -> `"1970-01-01"`. |
 | `split_duration` | `(Int) -> (Int, Int, Int)` | Non-negative seconds split into `(hours, minutes, seconds)`. |
+| `iso_datetime` (v0.86) | `(Int) -> String` | UTC `YYYY-MM-DDTHH:MM:SSZ` for Unix seconds; negative seconds use floor day division. No fractional seconds, time zone or locale. |
+| `days_from_iso` (v0.86) | `(String) -> Result<Int, String>` | Strict four-digit `YYYY-MM-DD` date to days since 1970-01-01; checks leap years and month lengths. Rejects a time part, time-zone suffix, signed or five-digit year with clear errors. |
+| `weekday_name` (v0.86) | `(Int) -> String` | English weekday name (`Sunday` to `Saturday`) for days since epoch. |
 | `pad_left`, `pad2` | `(Int, Int) -> String`, `(Int) -> String` | Zero padding: `pad2(7)` -> `"07"`. |
 
 The money app (`demos/money.vel`, `docs/money.html`) uses `std/time` for its

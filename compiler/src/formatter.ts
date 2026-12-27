@@ -485,7 +485,7 @@ class Formatter {
 
   private printField(f: FieldDecl, level: number): void {
     this.flushCommentsBefore(f.pos.offset, level);
-    this.out.push(`${indent(level)}${f.name.name}: ${formatType(f.type)},`);
+    this.out.push(`${indent(level)}${f.pub ? "pub " : ""}${f.name.name}: ${formatType(f.type)},`);
   }
 
   private printEnum(en: EnumDecl, level: number): void {

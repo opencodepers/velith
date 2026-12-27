@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> **Status: early development — v0.85.0, released 27 December 2026.**
+> **Status: early development — v0.86.0, released 27 December 2026.**
 >
 > - One source compiles to native C and WebAssembly, with strings, lists,
 >   structs, generic functions, modules with `pub` visibility, `Result`/`Option`, and managed memory.
@@ -19,8 +19,8 @@ from one codebase.
 >   server, a package manager, a browser playground and a format-and-run studio.
 > - Known limits: proofs cover Nat, Bool, Int and a Tree model only (no general
 >   enum induction; v0.85 checks `sorted_cons` and the `[2, 1]` counterexample
->   but no sorting algorithm theorem; Int addition commutativity is proved by
->   `int_induction`); `match` guards do not count toward exhaustiveness
+>   but no sorting algorithm theorem; Int addition and multiplication laws are
+>   proved over the mathematical Int model, without machine overflow); `match` guards do not count toward exhaustiveness
 >   and guard-dependent reachability is not decided statically; overflow and
 >   stack safety are unproved; phone, screen-reader, hardware-GPU and macOS
 >   checks are not done.
@@ -395,15 +395,18 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.85.0)
+## What works today (v0.86.0)
 
-Current capabilities are listed below. v0.85.0 adds top-level `pub` visibility
-with named `E0333`/`E0334`/`E0335` private errors, `std::text` `repeat`,
-`trim_start`, `trim_end` and `split_lines`, the `sorted` proof predicate with
-`sorted_cons` and the `[2, 1]` counterexample, and clean `E0330`/`E0331`/`E0332`
-lines from the Wasm CLI. Earlier releases: v0.82.0 added recursive enums and
-compiled Tree proofs; v0.83.0 added `match` wildcards, nested patterns and
-guards. Release-by-release history is in
+Current capabilities are listed below. v0.86.0 adds six checked Int
+multiplication laws (`imul` commutativity, associativity, distribution, zero,
+one and negation) in `stdlib/wideproof.vel`, `pub` on struct fields and
+methods with named `E0336`/`E0337` private errors, `std::text`
+`split_words`/`indent_lines`/`count_occurrences` and `std::time`
+`iso_datetime`/`days_from_iso`/`weekday_name`. Earlier releases: v0.85.0 added
+top-level `pub` visibility (`E0333`/`E0334`/`E0335`), the `sorted` predicate with
+`sorted_cons` and the `[2, 1]` counterexample, and four `std::text` helpers;
+v0.82.0 added recursive enums and compiled Tree proofs; v0.83.0 added `match`
+wildcards, nested patterns and guards. Release-by-release history is in
 [CHANGELOG.md](CHANGELOG.md), newest first, one heading per version.
 
 - Lexer and parser with line and column positions and clear errors.
@@ -1092,7 +1095,7 @@ is `E0330` and division/remainder by zero is `E0331`; recursion is capped at
 frames, and browser/macOS stack depth is unmeasured); machine overflow and
 stack depth are not proved. Known v0.9 limits: CPU only (GPU back ends are
 blocked); `Tensor / Float` is not included. Planned next: more standard
-library, debugger, language server, foreign packages and `pub` visibility. See
+library, debugger, language server and foreign packages. See
 [ROADMAP.md](ROADMAP.md) and [TASKS.md](TASKS.md).
 
 ## Repository layout
@@ -1123,6 +1126,7 @@ library, debugger, language server, foreign packages and `pub` visibility. See
 - [Immersive front page — Beyond the Syntax (spec 45, v0.78.2, first shipped in v0.78.1)](docs/spec/45-immersive.md)
 - [Checked integers, recursion limit and Int induction (spec 46, v0.84.0)](docs/spec/46-checked-integers-recursion-and-int-induction.md)
 - [`pub` visibility, sorted lists and text helpers (spec 47, v0.85.0)](docs/spec/47-pub-visibility-sorted-lists-and-text-helpers.md)
+- [Int multiplication laws, field and method visibility and stdlib helpers (spec 48, v0.86.0)](docs/spec/48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md)
 - [HTTP server walkthrough](docs/server.html)
 - [Public-key signatures](docs/signatures.html)
 - [TLS 1.3 handshake layer](docs/tls.html)

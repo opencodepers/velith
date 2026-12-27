@@ -158,10 +158,10 @@ There are no other axioms. The kernel's rules are the proof rules; the
 reduction table is the trusted definition of the spec functions. The kernel
 is not formally verified: its own correctness is trusted, and the compiler
 that compiles it is trusted. The formatted kernel is larger than the
-"few hundred lines" goal (3154 lines in v0.85; 3126 in v0.84; 2970 lines in
+"few hundred lines" goal (3169 lines in v0.86; 3154 in v0.85; 3126 in v0.84; 2970 lines in
 v0.81; 2347 after v0.73; 2220 before v0.73), so its size is reported honestly
 as part of the trusted base. No axioms and no trusted holes were added for
-Bool, Int, Tree or sorted lists.
+Bool, Int, Tree, sorted lists or Int multiplication.
 
 ## 38.5 The maths library
 
@@ -192,8 +192,8 @@ Sorted lists (v0.85): only the `sorted` predicate, the `sorted_cons` cons
 step and the `[2, 1]` counterexample are checked. A `sort` or insertion-sort
 preservation theorem, a sorted-output/same-elements theorem and anything over
 `List<Int>`, `List<Bool>` or `List<Tree>` are not proved. General Int
-multiplication laws and general enum induction remain open (Int addition
-commutativity is proved since v0.84).
+multiplication laws are proved since v0.86 (section 38.16); general enum
+induction remains open (Int addition commutativity is proved since v0.84).
 
 ## 38.6 Commands
 
@@ -463,8 +463,8 @@ proofs from the v0.81 kernel-model marker onto a compiled Velith enum.
   `List<Tree>` lemmas and no general sorted-list or sorting algorithm theorem
   (v0.85 adds only the `sorted` predicate, `sorted_cons` and the `[2, 1]`
   counterexample). v0.84 adds `int_induction` and proves `wide_int_add_comm`
-  (`iadd(a, b) == iadd(b, a)`); general multiplication commutativity and
-  general enum induction remain open. The
+  (`iadd(a, b) == iadd(b, a)`); v0.86 proves the Int multiplication laws and
+  general enum induction remains open. The
   model bridge checks source shape and equations, not C
   or Wasm execution, memory safety, deep recursion stack use or allocation
   cost; recursive enum values are finite immutable trees, and a mutable
@@ -507,3 +507,21 @@ and general Int multiplication laws. The kernel `Int` is signed mathematical ari
 v0.84 checked machine arithmetic (`E0330` overflow, `E0331` divide/remainder
 by zero) and recursion limit (`E0332`, 4096 frames) are runtime rules covered
 by `compiler/tests/v084.test.ts`, not by theorems. See spec chapter 46.
+
+## 38.16 v0.86 additions: Int multiplication laws
+
+v0.86 extends the fixed `imul` reduction in `stdlib/proof.vel` with sign
+normalization (`imul(ineg(x), y)` and `imul(x, ineg(y))` become
+`ineg(imul(...))`) and distribution over `iadd` on both sides. The kernel
+grows from 3154 to **3169 formatted lines** with no new rule, axiom or trusted
+hole. `stdlib/wideproof.vel` adds `fn wide_imul(a: Int, b: Int) -> Int` and
+six theorems: `wide_int_mul_comm` (13 steps), `wide_int_mul_assoc` (17),
+`wide_int_mul_distrib` (2), `wide_int_mul_zero` (2), `wide_int_mul_one` (2)
+and `wide_int_mul_neg` (2). The file now checks **17 theorems / 118 steps**
+with **183 explanation claims**; all six proof files check **71 theorems /
+521 steps**. A false claim (`imul(2, 3) == 7`) is rejected with P004.
+
+Not proved: Int division, remainder, ordering or exponent laws; machine
+overflow and 64-bit wraparound; `List<Int>` lemmas; general enum induction
+and arbitrary user-enum functions beyond the Tree bridge. The kernel `Int` is
+signed mathematical arithmetic. See spec chapter 48.

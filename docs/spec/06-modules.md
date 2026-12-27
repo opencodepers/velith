@@ -106,7 +106,7 @@ functions and the `Node` type are described in
 accepts `import web`, resolves `import name` to project files first and then
 to the bundled `tensor` and `nn` standard library (v0.10).
 
-## Visibility (implemented, v0.85)
+## Visibility (implemented, v0.85; fields and methods in v0.86)
 
 - `pub fn`, `pub struct` and `pub enum` make an item visible to other
   modules. `pub` is a top-level declaration keyword only; `pub` inside a
@@ -124,14 +124,22 @@ to the bundled `tensor` and `nn` standard library (v0.10).
   | function (call or function value) | `E0333` | `error[E0333]: function \`m::f\` is private in module \`m\`` |
   | struct (literal or type annotation) | `E0334` | `error[E0334]: struct \`m::S\` is private in module \`m\`` |
   | enum (value, pattern or type annotation) | `E0335` | `error[E0335]: enum \`m::E\` is private in module \`m\`` |
+  | private struct field (read, write or literal value) | `E0336` | `error[E0336]: field \`m::S.x\` is private in module \`m\`` |
+  | private method (call or method value) | `E0337` | `error[E0337]: method \`m::S.f\` is private in module \`m\`` |
 
-  The check runs in the module loader before type checking, so the native C
-  and Wasm back ends report the same code, message, file and line.
-- `pub(pkg) fn` is refused with E0202 (`pub(pkg)` visibility is not supported
-  yet). Package-scoped visibility and `pub const` do not exist.
-- Struct fields stay visible when the struct is visible: private fields are
-  not implemented. Methods stay exported with their receiver type; `pub`
-  before a method is accepted but does not restrict or widen method calls.
+  Top-level item checks run in the module loader before type checking. Field
+  and method checks run in the shared checker before code generation, so the
+  native C and Wasm back ends report the same code, message, file and line.
+- `pub` is also accepted on struct fields and struct methods. A struct with
+  at least one `pub` field exports only its `pub` fields; a struct with no
+  `pub` field keeps every field public (v0.85 compatibility). A receiver type
+  with at least one `pub` method exports only its `pub` methods; a type with
+  no `pub` method keeps every method exported. Members can always be used
+  inside their own module, including through `pub` wrapper functions.
+- `pub(pkg) fn` and `pub(pkg)` on a field are refused with E0202 (`pub(pkg)`
+  visibility is not supported yet). Package-scoped visibility and `pub const`
+  do not exist. `pub` on an enum variant is E0203: enum payload fields stay
+  public.
 - Missing module exports and cycles stay E0406. Lint warnings for unused
   private items are not added.
 
@@ -208,7 +216,7 @@ arrive, and stays available without an import for small programs.
 | Struct methods exported with their module, imported structs as receivers | Implemented (v0.11, D-0034) |
 | Built-in `web` module (Wasm DOM API) | Implemented (v0.7, D-0027) |
 | Cycles and missing modules | Implemented (E0406) |
-| `pub` visibility | Implemented (v0.85, explicit exports; legacy all-exported when no `pub`; E0333/E0334/E0335) |
+| `pub` visibility | Implemented (v0.85/v0.86, explicit exports; legacy all-exported when no `pub`; E0333/E0334/E0335/E0336/E0337) |
 | Local path dependencies and manifest projects | Implemented (v0.13, D-0036) |
 | Selective imports and registry packages | Planned (phase 2) |
 | Standard library modules `std::io`, `std::json`, `std::text`, `std::format`, `std::math`, `std::time`, `std::net`, `std::http` | Implemented (v0.13/v0.22/v0.32/v0.33/v0.34, D-0036, D-0056, D-0057, D-0058) |

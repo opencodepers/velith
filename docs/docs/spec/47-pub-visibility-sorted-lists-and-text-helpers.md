@@ -33,10 +33,10 @@ Wrong-visibility cases are named syntax or loader errors:
 | private struct imported or accessed from another module | `E0334` | `error[E0334]: struct `m::S` is private in module `m`` |
 | private enum imported or accessed from another module | `E0335` | `error[E0335]: enum `m::E` is private in module `m`` |
 
-Limits: only whole-module `pub` exists. There is no `pub(pkg)`, no
-`pub(crate)`, no per-field privacy and no method-level visibility. A module
-is explicit-export as soon as one top-level item has `pub`; there is no
-separate module-level declaration.
+Limits: there is no `pub(pkg)` or `pub(crate)`, and no enum-variant field
+visibility. v0.86 adds opt-in `pub` fields and methods with `E0336`/`E0337`
+(see chapter 48). A module is explicit-export as soon as one top-level item
+has `pub`; there is no separate module-level declaration.
 
 ## 47.2 Sorted-list proof
 
@@ -71,8 +71,8 @@ preservation theorem, no sorted-output/same-elements theorem, no duplicate or
 multiplicity result, and no lemma over `List<Int>`, `List<Bool>` or
 `List<Tree>`. The kernel `sorted` works on mathematical `Nat` lists;
 compiled `Int` overflow, bounds, stack depth and compiler correctness remain
-unproved. General enum induction and general Int multiplication laws remain
-open.
+unproved. General enum induction remains open. General Int multiplication
+laws are proved in v0.86 (see chapter 48).
 
 ## 47.3 `std::text` additions
 
