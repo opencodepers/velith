@@ -1,5 +1,14 @@
 # Tasks
 
+## Release v0.84.0 checked integers, recursion limit and Int induction (2026-12-26)
+
+- [x] Always-checked Int arithmetic on C and Wasm with `E0330` overflow and `E0331` divide/remainder by zero, file/line messages, boundary tests for add/sub/mul/div/rem/negation.
+- [x] Measure unguarded recursion crash points (Node Wasm 6825 frames max / 6826 fails after checked codegen; native C about 523,815 in this VM) and add the 4096-frame guard with `E0332` on both back ends; boundary `rec(4094)` passes, `rec(4095)` fails.
+- [x] Add `int_induction` (base, up, down) to `stdlib/proof.vel`, prove `wide_int_add_comm` in `stdlib/wideproof.vel`, regenerate explanation (125 claims, 11 theorems) and update proof counts (11/80 wide, 63/480 six files).
+- [x] Add `compiler/tests/v084.test.ts` (4 tests, 476 Node total), update old wrap expectations, bump versions, spec 46 + mirrors + chapters 02/03/16/38/44, docs pages/limits, README, ROADMAP, CHANGELOG, PROGRESS, TASKS, DECISIONS D-0189, rebuild playground and generated data; run full test suite twice and site check.
+- [x] Release v0.84.0: PR, merge, tag, GitHub release with tar.gz, zip and SHA256SUMS; verify through API.
+
+
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
 ## Site patch: phone hero fit fix for launch (2026-12-26)

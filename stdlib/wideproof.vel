@@ -222,3 +222,34 @@ proof wide_tree_sum_mirror about tmirror {
 fn main() {
     print("wideproof example: Bool, Int and Tree lemmas checked by velith prove")
 }
+
+// Commutativity of integer addition, proved by int_induction: the base at 0,
+// one step up by 1 and one step down by 1 cover every Int value.
+proof wide_int_add_comm about wide_iadd {
+    theorem forall a: Int. forall b: Int. iadd(a, b) == iadd(b, a)
+    step base: forall b: Int. iadd(0, b) == iadd(b, 0) by intro {
+        given b: Int
+        step body: iadd(0, b) == iadd(b, 0) by reduce
+    }
+    step up: forall a: Int. (forall b: Int. iadd(a, b) == iadd(b, a)) -> (forall b: Int. iadd(iadd(a, 1), b) == iadd(b, iadd(a, 1))) by intro {
+        given a: Int
+        assume ih: forall b: Int. iadd(a, b) == iadd(b, a)
+        step inner: forall b: Int. iadd(iadd(a, 1), b) == iadd(b, iadd(a, 1)) by intro {
+            given b: Int
+            step h: iadd(a, b) == iadd(b, a) by forall_elim using ih with b
+            step marker: iadd(iadd(b, a), 1) == iadd(iadd(b, a), 1) by refl
+            step body: iadd(iadd(a, b), 1) == iadd(iadd(b, a), 1) by subst using h, marker
+        }
+    }
+    step down: forall a: Int. (forall b: Int. iadd(a, b) == iadd(b, a)) -> (forall b: Int. iadd(isub(a, 1), b) == iadd(b, isub(a, 1))) by intro {
+        given a: Int
+        assume ih: forall b: Int. iadd(a, b) == iadd(b, a)
+        step inner: forall b: Int. iadd(isub(a, 1), b) == iadd(b, isub(a, 1)) by intro {
+            given b: Int
+            step h: iadd(a, b) == iadd(b, a) by forall_elim using ih with b
+            step marker: iadd(iadd(b, a), -1) == iadd(iadd(b, a), -1) by refl
+            step body: iadd(iadd(a, b), -1) == iadd(iadd(b, a), -1) by subst using h, marker
+        }
+    }
+    step main: forall a: Int. forall b: Int. iadd(a, b) == iadd(b, a) by int_induction using base, up, down
+}

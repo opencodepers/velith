@@ -19,16 +19,19 @@ mutable closure captures in v0.28). Items marked planned are not built yet.
 
 | Type | Meaning | Notes |
 | --- | --- | --- |
-| `Int` | signed 64-bit integer | range -2^63 to 2^63-1; overflow wraps (two's complement) |
+| `Int` | signed 64-bit integer | range -2^63 to 2^63-1; arithmetic is always checked (E0330 overflow, E0331 division/remainder by zero), no wrapping mode |
 | `Float` | IEEE 754 64-bit floating point | follows IEEE 754 rules for rounding, infinity and NaN |
 | `Bool` | `true` or `false` | |
 | `String` | immutable UTF-8 text | no null value; an empty string is `""` |
 | `Unit` | the type with one value | written `Unit`; the result of `print` and of functions with no return value |
 | `Node` | opaque web DOM element handle | v0.7; only values from the built-in `web` module; represented as an `i64` handle in Wasm |
 
-Integer overflow wraps. It does not trap. This matches the machine
-instruction and keeps `Int` fast. Checked arithmetic (`+%`, `checked_add`)
-is planned (phase 2).
+Integer overflow is a named runtime error, not wrapping (v0.84). `+`, `-`,
+`*`, `/`, `%` and unary `-` check the signed 64-bit result on both C and
+Wasm; overflow stops with `error[E0330]` and a file/line, and division or
+remainder by zero stops with `error[E0331]`. There is no fast-wrap release
+mode. `MIN % -1` returns `0`; `MIN / -1` and unary `-MIN` are `E0330`.
+`Float` keeps IEEE 754 semantics. See chapter 46.
 
 ## Function types
 

@@ -12,7 +12,7 @@ import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
 
-export const VERSION = "0.83.0";
+export const VERSION = "0.84.0";
 
 export interface CompileOptions extends CheckOptions {
   /** Project context from velith.toml: path dependencies and module folders. */
@@ -333,6 +333,24 @@ export function instantiateWasm(
     panic: ((ptr: number): void => {
       const msg = ptr ? readString(ptr) : "";
       throw new WebAssembly.RuntimeError(`panic: ${msg}`);
+    }) as never,
+    arith_fail: ((kind: number, line: bigint, filePtr: number): void => {
+      const file = readString(filePtr);
+      const where = `${file}:${line.toString()}`;
+      const messages: Record<number, string> = {
+        0: `error[E0330]: integer overflow: Int addition result does not fit in the signed 64-bit range at ${where}`,
+        1: `error[E0330]: integer overflow: Int subtraction result does not fit in the signed 64-bit range at ${where}`,
+        2: `error[E0330]: integer overflow: Int multiplication result does not fit in the signed 64-bit range at ${where}`,
+        3: `error[E0330]: integer overflow: Int negation result does not fit in the signed 64-bit range at ${where}`,
+        4: `error[E0331]: integer division by zero at ${where}`,
+        5: `error[E0331]: integer remainder by zero at ${where}`,
+        6: `error[E0330]: integer overflow: Int division result does not fit in the signed 64-bit range at ${where}`,
+      };
+      throw new WebAssembly.RuntimeError(messages[kind] ?? `runtime error: unknown arithmetic failure at ${where}`);
+    }) as never,
+    recursion_fail: ((line: bigint, filePtr: number): void => {
+      const file = readString(filePtr);
+      throw new WebAssembly.RuntimeError(`error[E0332]: recursion limit exceeded: maximum call depth is 4096 frames at ${file}:${line.toString()}`);
     }) as never,
     list_oob: ((index: bigint, length: bigint): void => {
       throw new WebAssembly.RuntimeError(`runtime error: list index ${index.toString()} is out of range (length ${length.toString()})`);

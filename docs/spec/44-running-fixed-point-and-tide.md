@@ -401,3 +401,28 @@ TASKS and CHANGELOG. Limits: the Tree bridge is a syntactic check, not a proof o
 C/Wasm execution; no general enum induction, no `List<Tree>` lemmas, no
 sorted-list theorem and no general Int induction/commutativity; enum values still
 cannot use `==` or `print` directly; runtime bridges are testing, not proof.
+
+
+## 44.17 v0.84.0 checked integers, measured recursion limit and Int induction
+
+v0.84.0 replaces silent 64-bit wrapping with always-checked `Int` arithmetic
+on C and Wasm: overflow of `+ - * /` and unary `-` stops with `E0330`
+(including `MIN / -1` and `-MIN`), division/remainder by zero with `E0331`,
+and `MIN % -1` is `0`; there is no fast-wrap release mode. Messages carry the
+operation, file and line and are identical on both back ends. A published
+recursion limit turns stack crashes into `E0332`: 4096 active user calls
+including `main`, measured at the boundary (`rec(4094)` passes, `rec(4095)`
+fails on both back ends); unguarded measured crash points were 6825 frames
+max (6826 fails) on Node Wasm after checked-arithmetic codegen and about
+523,815 frames on native C in this VM (varies with stack layout). The proof
+kernel adds `int_induction` (base, up and down facts) and checks
+`wide_int_add_comm` = `forall a b: Int. iadd(a, b) == iadd(b, a)` (13 steps);
+`wideproof.vel` is 11 theorems / 80 steps with 125 explanation claims and the
+six-file proof run is 63 theorems / 480 steps. `compiler/tests/v084.test.ts`
+adds 4 Node tests (476 total). Spec chapter 46 records the rules and limits.
+Limits: no Mac, hardware GPU or physical phone verification; browser stack
+depth and huge-frame stack safety are unverified; sorted-list theorem and
+general enum induction remain unproved. Version 0.84.0 is wired across
+`compiler/package.json`, `compiler/src/driver.ts`, `editors/vscode/package.json`,
+install scripts, `tools/webgl-check.mjs` and generated data; spec 02/03/16/38/44/46
+plus mirrors; DECISIONS D-0189; README, PROGRESS, TASKS and CHANGELOG.

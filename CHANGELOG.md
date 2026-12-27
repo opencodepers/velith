@@ -30,6 +30,55 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 ### Changed
 - **README front door refreshed for v0.82.0.** The stale status blockquote (it still started at v0.71.0 and carried 2,600 words of release prose) is replaced by a short status header with v0.82.0, the 25 December 2026 release date, five current bullets and the known limits, plus links to the releases page and this changelog. The per-release history previously duplicated in the README (about 13,000 words from v0.29 to v0.82) moves here: every version keeps one heading with the same facts, newest first. The README gains a runnable `examples/treefold.vel` example with the exact output on native C and Wasm, and a three-link Try it section (playground, Learn, one-archive install line). Tests that asserted historical release facts in README now check this file instead.
 
+## [0.84.0] - 2026-12-26
+
+### Added
+- **Checked Int arithmetic and named runtime errors on C and Wasm.** `Int`
+  `+`, `-`, `*`, `/`, `%` and unary `-` are always checked against the signed
+  64-bit range (there is no fast-wrap release mode). Overflow stops with
+  `error[E0330]: integer overflow: Int <operation> result does not fit in the
+  signed 64-bit range at FILE:LINE`; division or remainder by zero stops with
+  `error[E0331]`; `INT64_MIN / -1` and `-INT64_MIN` are `E0330`; `INT64_MIN
+  % -1` is `0`. C uses `__builtin_*_overflow`; Wasm emits explicit checks and
+  calls `env.arith_fail`; the Node driver and browser loaders produce the same
+  text. `compiler/tests/v084.test.ts` covers add/sub/mul/div-zero/negation
+  boundaries on both back ends (4 Node tests; 476 total).
+- **Published recursion limit `E0332`.** 4096 active user calls including
+  `main`; the next call stops with `error[E0332]: recursion limit exceeded:
+  maximum call depth is 4096 frames at FILE:LINE` instead of a segfault or a
+  textless trap. Measured at the boundary: `main` + `rec(4094)` passes
+  (`4094`), `rec(4095)` fails on C and Wasm. Unguarded measured crash points:
+  Node Wasm 6825 frames max / 6826 fails after checked-arithmetic codegen;
+  native C about 523,815 frames in this VM (varies with stack layout). C
+  wrappers and a Wasm global depth counter guard every user function.
+- **Int induction in the proof checker.** New `int_induction` rule with three
+  facts: base `P(0)`, up step `forall x: Int. P(x) -> P(iadd(x, 1))`, down
+  step `forall x: Int. P(x) -> P(isub(x, 1))`. Integer sums normalize to
+  ordered terms plus one constant so the steps can rewrite. `stdlib/wideproof.vel`
+  proves `wide_int_add_comm` (`forall a b: Int. iadd(a, b) == iadd(b, a)`) in
+  13 steps; `wideproof.vel` is 11 theorems / 80 steps (125 explanation
+  claims), the six-file proof run is 63 theorems / 480 steps, and the kernel
+  is 3126 formatted lines with no new axiom or trusted hole.
+
+### Changed
+- `Int` wrapping is gone: old tests expecting `MAX + 1` to wrap or `/ 0` to
+  print a generic runtime error now expect `E0330`/`E0331`. Spec chapters
+  02/03/16/38/44, new chapter 46 and mirrors, `docs/proofs.html`,
+  `docs/language-enums.html`, README limits, ROADMAP, PROGRESS, TASKS and
+  DECISIONS D-0189 record the rules and honest limits.
+
+### Fixed
+- **TOTP counter byte shift no longer computes 2^64.** Checked arithmetic exposed an extra final shift in `stdlib/totp.vel` `hotp`; the shift now multiplies only while another byte remains (`test_totp` still passes 39 checks and all RFC 6238 vectors).
+- **Cluster cap burst no longer races the 20 ms bus tick.** `scripts/test_cluster.mjs` now sends the 40 large messages in four-message waves and waits for the observer after each wave, because spec 32 allows compaction to drop old bus records for a slower reader. The 40/40 delivery assertion, 65,536-byte cap check and newest-record check are unchanged.
+
+### Limits
+- No fast-wrap mode exists; checked arithmetic always applies. Browser/macOS
+  stack depth and huge-frame stack safety are unmeasured, and no Mac, hardware
+  GPU or physical phone verification was done. Sorted-list lemmas, general
+  enum induction and general Int multiplication laws remain unproved. The
+  kernel's `Int` is mathematical and does not prove machine overflow or
+  recursion behaviour.
+
 ## [0.82.0] - 2026-12-25
 
 ### Added

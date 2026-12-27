@@ -674,7 +674,7 @@ ok(treefoldText.includes("enum Tree") && treefoldText.includes("Node(Int, Tree, 
 const enumPage = fs.readFileSync(path.join(docs, "language-enums.html"), "utf8");
 ok(enumPage.includes("data-velith-version") && enumPage.includes("enum Shape") && enumPage.includes("enum Tree") && enumPage.includes("enum A {") && enumPage.includes("Node(Int, Tree, Tree)"), "docs/language-enums.html", "enums guide is missing the plain, recursive or mutual enum examples");
 ok(enumPage.includes("tree size 4 fold 10 mirrored fold 10") && enumPage.includes("examples/treefold.vel") && enumPage.includes("tree_mirror") && enumPage.includes("id=\"enum-source\""), "docs/language-enums.html", "enums guide does not show the real treefold.vel program and output");
-for (const needle of ["E0322", "E0301", "E0315", "`match` does not cover `Tree::Node`", "pattern `Colour::Red` does not match an enum of type `Tree`", "pattern `Tree::Node` needs 3 bindings, but 2 were given", "type mismatch: expected `Int`, found `String`", "all arms of a `match` must have the same type", "`match` does not cover `Tree::Node(_, Tree::Node(_, _, _), _)`", "binding `x` is given more than once", "type mismatch: expected `Bool`, found `Int`", "a match guard must be `Bool`", "panic: no match arm matched", "Guard reachability is not decided statically.", "wildcards", "nested payload patterns", "Pattern if cond", "P013"]) {
+for (const needle of ["E0322", "E0301", "E0315", "`match` does not cover `Tree::Node`", "pattern `Colour::Red` does not match an enum of type `Tree`", "pattern `Tree::Node` needs 3 bindings, but 2 were given", "type mismatch: expected `Int`, found `String`", "all arms of a `match` must have the same type", "`match` does not cover `Tree::Node(_, Tree::Node(_, _, _), _)`", "binding `x` is given more than once", "type mismatch: expected `Bool`, found `Int`", "a match guard must be `Bool`", "panic: no match arm matched", "Guard reachability is not decided statically.", "wildcards", "nested payload patterns", "Pattern if cond", "P013", "4096 active user calls", "E0330", "E0332"]) {
   ok(enumPage.includes(needle), "docs/language-enums.html", "enums guide is missing the real pattern error text or limit: " + needle);
 }
 ok(!enumPage.includes("Guards, nested patterns and <code>_</code> wildcards are not supported yet.") && !/not supported yet/i.test(enumPage), "docs/language-enums.html", "enums guide still carries the stale not-supported limits text");
@@ -1772,9 +1772,9 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// v0.83.0 is the current compiler and docs release; the site release follows it.
+// Site frontage is v0.83.0; compiler and docs release is v0.84.0.
 ok(SITE_RELEASE === "0.83.0", "scripts/check_site.mjs", "site release constant is not 0.83.0");
-ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.83.0", "compiler/package.json", "compiler version must be 0.83.0 for this release");
+ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.84.0", "compiler/package.json", "compiler version must be 0.84.0 for this release");
 for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
   ok(text.includes("v0.78.1") || text.includes("0.78.1"), rel, "release notes, spec or docs do not mention site release 0.78.1");
@@ -1808,14 +1808,14 @@ ok(fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("45-immersive.md
 ok(fs.readFileSync("README.md", "utf8").includes("45-immersive.md"), "README.md", "README spec list does not link 45-immersive.md");
 const readmeText = fs.readFileSync("README.md", "utf8");
 const readmeFlat = readmeText.replace(/^\s*>\s?/gm, "").replace(/\s+/g, " ");
-ok(/Status: early development[^\n]*v0\.83\.0/.test(readmeText) && readmeText.includes("25 December 2026"), "README.md", "README status header does not name v0.83.0 and its release date");
+ok(/Status: early development[^\n]*v0\.84\.0/.test(readmeText) && readmeText.includes("26 December 2026"), "README.md", "README status header does not name v0.84.0 and its release date");
 ok(!readmeText.includes("v0.71.0"), "README.md", "README still carries the stale v0.71.0 status");
 ok(readmeText.includes("https://github.com/opencodepers/velith/releases") && readmeText.includes("[CHANGELOG](CHANGELOG.md)"), "README.md", "README header does not link releases and CHANGELOG");
 ok(readmeText.includes("examples/treefold.vel") && readmeText.includes("tree size 4 fold 10 mirrored fold 10"), "README.md", "README does not show the runnable recursive enum example and its real output");
 for (const needle of ["https://opencodepers.github.io/velith/playground.html", "https://opencodepers.github.io/velith/learn.html", "scripts/install.sh | bash"]) {
   ok(readmeText.includes(needle), "README.md", "README Try it section is missing " + needle);
 }
-for (const needle of ["no general enum induction", "guard-dependent reachability is not decided statically", "no sorted-list theorem", "phone, screen-reader, hardware-GPU and macOS checks are not done"]) {
+for (const needle of ["no general enum induction", "guard-dependent reachability is not decided statically", "no sorted-list theorem", "phone, screen-reader, hardware-GPU and macOS checks are not done", "4096 active user calls", "E0330", "E0331", "E0332", "no wrapping fast mode"]) {
   ok(readmeFlat.includes(needle), "README.md", "README status limits are missing " + needle);
 }
 for (const rel of ["docs/spec/40-primer.md", "docs/vendor/README.md"]) {
@@ -1833,6 +1833,17 @@ for (const needle of ["45.15 Share links, recording end-to-end and keyboard-map 
   ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing 45.15 needle " + needle);
 }
 ok(fs.readFileSync("docs/docs/spec/45-immersive.md", "utf8") === spec45, "docs/docs/spec/45-immersive.md", "45-immersive.md mirror is not byte-identical");
+const spec46 = fs.readFileSync("docs/spec/46-checked-integers-recursion-and-int-induction.md", "utf8");
+const mirror46 = fs.readFileSync("docs/docs/spec/46-checked-integers-recursion-and-int-induction.md", "utf8");
+ok(spec46 === mirror46, "docs/docs/spec/46-checked-integers-recursion-and-int-induction.md", "46 chapter mirror is not byte-identical");
+for (const needle of ["E0330", "E0331", "E0332", "4096 active user calls", "6825", "523,815", "wide_int_add_comm", "int_induction", "no fast-wrap mode"]) {
+  ok(spec46.includes(needle), "docs/spec/46-checked-integers-recursion-and-int-induction.md", "spec 46 is missing " + needle);
+}
+ok(fs.readFileSync("docs/spec/README.md", "utf8").includes("46-checked-integers-recursion-and-int-induction.md"), "docs/spec/README.md", "spec index does not list chapter 46");
+ok(fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("46-checked-integers-recursion-and-int-induction.md"), "docs/docs/spec/README.md", "spec mirror index does not list chapter 46");
+ok(proofsHtml.includes("v0.84.0") && proofsHtml.includes("wide_int_add_comm") && proofsHtml.includes("4096 active user calls") && proofsHtml.includes("6825"), "docs/proofs.html", "proofs page does not record the v0.84 limits and Int induction theorem");
+const enumsHtml84 = fs.readFileSync(path.join(docs, "language-enums.html"), "utf8");
+ok(enumsHtml84.includes("4096 active user calls") && enumsHtml84.includes("Guard reachability is not decided statically.") && enumsHtml84.includes("E0330") && enumsHtml84.includes("E0332"), "docs/language-enums.html", "enums guide does not record v0.83 guards/wildcards or the v0.84 limits");
 
 if (failures.length) {
   console.error(`site check FAILED: ${failures.length} failure(s), ${checks} checks`);

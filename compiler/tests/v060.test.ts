@@ -85,12 +85,12 @@ test("v0.60 compact Merkle-chunk audit anchors v2, proofs, mixed ledger, server 
   }
 
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.83.0");
+  assert.equal(pkg.version, "0.84.0");
   assert.equal(pkg.scripts["test:anchor"], "node ../scripts/test_anchor.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.83.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.83.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.83.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.84.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.84.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.84.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.84.0"));
 
   const spec = read("docs/spec/35-audit-anchors.md");
   assert.equal(spec, read("docs/docs/spec/35-audit-anchors.md"), "spec 35 mirror matches");
@@ -141,7 +141,7 @@ test("v0.60 compact Merkle-chunk audit anchors v2, proofs, mixed ledger, server 
     "1,563",
     "2 KB",
     "178 checks",
-    "0.82.0",
+    "0.83.0",
   ]) {
     assert.ok(anchorsHtml.includes(needle), `anchors.html covers ${needle}`);
   }

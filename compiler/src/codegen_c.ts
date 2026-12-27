@@ -49,6 +49,10 @@ export function cFnName(name: string): string {
   return "vel_fn_" + name;
 }
 
+function cFnBodyName(name: string): string {
+  return cFnName(name) + "_body";
+}
+
 function escapeC(s: string): string {
   let out = '"';
   for (const ch of s) {
@@ -486,11 +490,9 @@ class CFunction {
     }
     this.dropVal(left);
     this.dropVal(right);
-    if (e.operandType === "Int" && op === "/") {
-      return this.primTemp("Int", `vel_idiv(${left.c}, ${right.c})`);
-    }
-    if (e.operandType === "Int" && op === "%") {
-      return this.primTemp("Int", `vel_irem(${left.c}, ${right.c})`);
+    if (e.operandType === "Int" && (op === "+" || op === "-" || op === "*" || op === "/" || op === "%")) {
+      const fn = op === "+" ? "vel_iadd" : op === "-" ? "vel_isub" : op === "*" ? "vel_imul" : op === "/" ? "vel_idiv" : "vel_irem";
+      return this.primTemp("Int", `${fn}(${left.c}, ${right.c}, ${e.pos.line}LL, ${escapeC(e.pos.file)})`);
     }
     return { c: `(${left.c} ${op} ${right.c})`, type: e.type };
   }
@@ -1623,7 +1625,13 @@ class CFunction {
       }
       case "unary": {
         const operand = this.expr(e.operand);
-        const res = e.op === "-" ? `(-(${operand.c}))` : `(!(${operand.c}))`;
+        let res: string;
+        if (e.op === "-" && e.operandType === "Int") {
+          res = `vel_ineg(${operand.c}, ${e.pos.line}LL, ${escapeC(e.pos.file)})`;
+          this.dropVal(operand);
+          return this.primTemp("Int", res);
+        }
+        res = e.op === "-" ? `(-(${operand.c}))` : `(!(${operand.c}))`;
         this.dropVal(operand);
         return { c: res, type: e.type };
       }
@@ -1848,12 +1856,20 @@ class CFunction {
   }
 }
 
-function signature(fn: IrFunction): string {
+function signatureWith(fn: IrFunction, name: string): string {
   const parts: string[] = [];
   if ((fn.captures?.length ?? 0) > 0) parts.push("void*");
   for (const p of fn.params) parts.push(cType(p.type));
   const params = parts.length === 0 ? "void" : parts.join(", ");
-  return `static ${cType(fn.returnType)} ${cFnName(fn.name)}(${params})`;
+  return `static ${cType(fn.returnType)} ${name}(${params})`;
+}
+
+function signature(fn: IrFunction): string {
+  return signatureWith(fn, cFnName(fn.name));
+}
+
+function bodySignature(fn: IrFunction): string {
+  return signatureWith(fn, cFnBodyName(fn.name));
 }
 
 interface DeclNode {
@@ -2225,13 +2241,34 @@ export function generateC(mod: IrModule, entry: string = "main"): string {
         f.emit(`${cType(cap.type)} ${cname} = ((${envName(fn.name)}*)vel_env)->c_${cap.name};`);
       }
     }
-    const header = `static ${cType(fn.returnType)} ${cFnName(fn.name)}(${paramDecls.length === 0 ? "void" : paramDecls.join(", ")})`;
+    const header = `static ${cType(fn.returnType)} ${cFnBodyName(fn.name)}(${paramDecls.length === 0 ? "void" : paramDecls.join(", ")})`;
     f.block(fn.body);
     if (fn.returnType !== "Unit") {
       f.emit(`return ${cZero(fn.returnType)};`);
     }
     f.popVarScope();
-    return { fn, header, lines: f.lines };
+    const wrapperParams: string[] = [];
+    const callArgs: string[] = [];
+    if ((fn.captures?.length ?? 0) > 0) {
+      wrapperParams.push("void* vel_env");
+      callArgs.push("vel_env");
+    }
+    fn.params.forEach((p, k) => {
+      wrapperParams.push(`${cType(p.type)} a${k}`);
+      callArgs.push(`a${k}`);
+    });
+    const wrapperHeader = `static ${cType(fn.returnType)} ${cFnName(fn.name)}(${wrapperParams.length === 0 ? "void" : wrapperParams.join(", ")})`;
+    const wrapperLines: string[] = [];
+    wrapperLines.push(`    vel_call_enter(${fn.pos.line}LL, ${escapeC(fn.pos.file)});`);
+    if (fn.returnType === "Unit") {
+      wrapperLines.push(`    ${cFnBodyName(fn.name)}(${callArgs.join(", ")});`);
+      wrapperLines.push("    vel_call_leave();");
+    } else {
+      wrapperLines.push(`    ${cType(fn.returnType)} vel_ret = ${cFnBodyName(fn.name)}(${callArgs.join(", ")});`);
+      wrapperLines.push("    vel_call_leave();");
+      wrapperLines.push("    return vel_ret;");
+    }
+    return { fn, header, lines: f.lines, wrapperHeader, wrapperLines };
   });
 
   const out: string[] = [];
@@ -2322,6 +2359,7 @@ export function generateC(mod: IrModule, entry: string = "main"): string {
   }
   out.push("");
   for (const fn of mod.functions) out.push(`${signature(fn)};`);
+  for (const fn of mod.functions) out.push(`${bodySignature(fn)};`);
   for (const fn of mod.functions) {
     if ((fn.captures?.length ?? 0) > 0) continue;
     const parts = ["void* vel_env", ...fn.params.map((p) => `${cType(p.type)} v_${p.name}`)];
@@ -2336,6 +2374,12 @@ export function generateC(mod: IrModule, entry: string = "main"): string {
   for (const cf of cfuns) {
     out.push(`${cf.header} {`);
     out.push(...cf.lines);
+    out.push("}");
+    out.push("");
+  }
+  for (const cf of cfuns) {
+    out.push(`${cf.wrapperHeader} {`);
+    out.push(...cf.wrapperLines);
     out.push("}");
     out.push("");
   }

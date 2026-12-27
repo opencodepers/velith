@@ -30,7 +30,9 @@ test("wasm: functions are exported and can be called from the host", () => {
 fn add(a: Int, b: Int) -> Int { return a + b }
 fn main() { }`,
   );
-  const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes as unknown as BufferSource), {});
+  const fail = () => { throw new Error("unexpected arithmetic failure"); };
+  const env = { arith_fail: fail, recursion_fail: fail };
+  const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes as unknown as BufferSource), { env });
   const fib = instance.exports.fib as (n: bigint) => bigint;
   const add = instance.exports.add as (a: bigint, b: bigint) => bigint;
   assert.equal(fib(10n), 55n);
@@ -54,9 +56,11 @@ test("wasm: int division, remainder and unary minus", () => {
   assert.deepEqual(r.output, ["3", "-3", "-1", "-5", "10"]);
 });
 
-test("wasm: int overflow wraps", () => {
-  const r = runVelithWasm("fn main() { print(9223372036854775807 + 1) }");
-  assert.deepEqual(r.output, ["-9223372036854775808"]);
+test("wasm: int overflow stops with a named runtime error", () => {
+  assert.throws(
+    () => runVelithWasm("fn main() { print(9223372036854775807 + 1) }"),
+    /error\[E0330\]: integer overflow: Int addition result does not fit in the signed 64-bit range at test\.vel:1/,
+  );
 });
 
 test("wasm: short-circuit && and || skip the right side", () => {

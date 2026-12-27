@@ -35,23 +35,24 @@ test("native: int division truncates toward zero and % has the sign of the divid
   assert.equal(r.stdout, "3\n-3\n-3\n-1\n1\n-1\n");
 });
 
-test("native: int overflow wraps", () => {
+test("native: int overflow stops with a named runtime error", () => {
   const r = runVelith(`fn main() {
   print(9223372036854775807 + 1)
-  print(-9223372036854775807 - 2)
-  print(3037000500 * 3037000500)
 }`);
-  const product = BigInt.asIntN(64, 3037000500n * 3037000500n);
-  assert.equal(r.stdout, `-9223372036854775808\n9223372036854775807\n${product}\n`);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /error\[E0330\]: integer overflow: Int addition result does not fit in the signed 64-bit range at test\.vel:2/);
+  const r2 = runVelith("fn main() { print(3037000500 * 3037000500) }");
+  assert.equal(r2.status, 1);
+  assert.match(r2.stderr, /error\[E0330\]: integer overflow: Int multiplication result does not fit in the signed 64-bit range/);
 });
 
-test("native: division by zero stops with a runtime error", () => {
+test("native: division by zero stops with a named runtime error", () => {
   const r = runVelith("fn main() { print(1 / 0) }");
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /runtime error: division by zero/);
+  assert.match(r.stderr, /error\[E0331\]: integer division by zero at test\.vel:1/);
   const r2 = runVelith("fn main() { print(1 % 0) }");
   assert.equal(r2.status, 1);
-  assert.match(r2.stderr, /runtime error: remainder by zero/);
+  assert.match(r2.stderr, /error\[E0331\]: integer remainder by zero at test\.vel:1/);
 });
 
 test("native: float arithmetic and formatting", () => {

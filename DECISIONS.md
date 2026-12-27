@@ -2,6 +2,34 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0189: Checked Int arithmetic, 4096-frame recursion limit and Int induction (v0.84.0)
+
+Date: 2026-12-26. Status: accepted. Spec in `docs/spec/46-checked-integers-recursion-and-int-induction.md`.
+
+- **One rule for `Int`, no fast-wrap mode.** All `+ - * / %` and unary `-`
+  are checked on both back ends. Overflow is `E0330` and divide/remainder by
+  zero is `E0331`, with operation, file and line in identical messages. C uses
+  compiler overflow builtins; Wasm emits explicit checks and calls
+  `env.arith_fail`. `INT64_MIN / -1` and `-INT64_MIN` are overflow; `INT64_MIN
+  % -1` is defined as `0`. A separate wrapping release mode is deliberately
+  not added: one rule is simpler to test and matches the v0.84 goal that
+  Velith stops lying about numbers.
+- **The recursion limit sits below the measured Wasm crash.** Measured
+  unguarded simple recursion reached 6825 frames max on Node Wasm after the
+  checked-arithmetic codegen (6826 fails) and about 523,815 frames on native C
+  in this VM (ASLR/stack dependent). The published limit is 4096 active user
+  calls including `main`; the next call stops with `E0332` naming the limit.
+  This leaves about 2,700 frames of Wasm headroom and replaces both segfaults
+  and textless traps with one testable boundary (`rec(4094)` passes,
+  `rec(4095)` fails). It is explicitly not a proof of stack safety for huge
+  local frames, and browser/macOS stacks were not measured.
+- **Int induction needs both directions.** Mathematical induction over all
+  signed Int cannot be one upward step from 0; `int_induction` therefore cites
+  base `P(0)`, up `P(x) -> P(x+1)` and down `P(x) -> P(x-1)`. Kernel integer
+  sums normalize to ordered terms plus one constant so `subst` can carry both
+  steps, without adding an axiom or a trusted hole. `wide_int_add_comm` passes
+  in 13 steps; sorted lists and general enum induction stay out of scope.
+
 ## D-0188: Phone hero line boxes fit and the bottom rail stays on one line (docs site fit-and-finish, 2026-12-26)
 
 Date: 2026-12-26. Status: accepted.

@@ -669,6 +669,7 @@ const RULE_HELP: Record<string, string> = {
   exists_elim: "eliminating a cited existential through a forall implication",
   nat_induction: "natural-number induction from the cited base and step facts",
   list_induction: "list induction from the cited base and step facts",
+  int_induction: "integer induction from the cited base, up step and down step facts",
   bool_cases: "case split on a Bool value from the cited true and false facts",
   tree_induction: "binary-tree induction from the cited leaf and node facts",
   intro: "introducing the block's given variables and assumptions",

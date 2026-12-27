@@ -111,13 +111,13 @@ test("v0.45 production server, persistence, deploy story and release wiring", ()
 
   // Tests and wiring.
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.83.0");
+  assert.equal(pkg.version, "0.84.0");
   assert.equal(pkg.scripts["test:persist"], "node ../scripts/test_persist.mjs");
   assert.ok(pkg.scripts.test.includes("test_persist.mjs"), "npm test includes test_persist.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'), "driver VERSION is 0.48.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.83.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.83.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.83.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.84.0"'), "driver VERSION is 0.48.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.84.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.84.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.84.0"));
   const testWs = read("scripts/test_ws.mjs");
   for (const needle of ["origin_allowed", "slow client id=3 dropped", "healthyAMs", "healthz", "Origin: https://allowed.example"]) {
     assert.ok(testWs.includes(needle), `test_ws.mjs contains ${needle}`);
@@ -149,6 +149,6 @@ test("v0.45 production server, persistence, deploy story and release wiring", ()
   assert.ok(!wsPage.includes("No origin checking"), "ws docs no longer claim no origin checking");
   assert.ok(!wsPage.includes("memory only"), "ws docs no longer claim memory-only history");
   const start = read("docs/start.html");
-  assert.ok(start.includes("v0.82.0"), "start page is v0.48.0");
-  assert.ok(read("docs/deploy.html").includes("v0.82.0"), "deploy page is v0.48.0");
+  assert.ok(start.includes("v0.83.0"), "start page is v0.48.0");
+  assert.ok(read("docs/deploy.html").includes("v0.83.0"), "deploy page is v0.48.0");
 });

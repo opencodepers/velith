@@ -4,20 +4,24 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> **Status: early development — v0.83.0, released 25 December 2026.**
+> **Status: early development — v0.84.0, released 26 December 2026.**
 >
 > - One source compiles to native C and WebAssembly, with strings, lists,
 >   structs, generic functions, modules, `Result`/`Option`, and managed memory.
 > - Enums can recurse (`enum Tree { Leaf, Node(Int, Tree, Tree) }`), and
 >   `match` must cover every variant; errors give a code, a file and a line.
+> - `Int` arithmetic is always checked on both back ends (E0330 overflow,
+>   E0331 divide/remainder by zero; no wrapping fast mode), and recursion stops
+>   at 4096 active user calls with E0332 instead of crashing the stack.
 > - The standard library covers JSON, HTTP and TLS/crypto, tensors and
 >   autodiff, a timeline/animation module, and browser DOM and WebGL APIs.
 > - Tools: `velith fmt`, `lint`, `test`, `prove` and `explain`, a language
 >   server, a package manager, a browser playground and a format-and-run studio.
 > - Known limits: proofs cover Nat, Bool, Int and a Tree model only (no general
->   enum induction, no sorted-list theorem); `match` guards do not count toward
->   exhaustiveness and guard-dependent reachability is not decided statically;
->   machine overflow is unproved; phone, screen-reader, hardware-GPU and macOS
+>   enum induction, no sorted-list theorem; Int addition commutativity is
+>   proved by `int_induction`); `match` guards do not count toward exhaustiveness
+>   and guard-dependent reachability is not decided statically; overflow and
+>   stack safety are unproved; phone, screen-reader, hardware-GPU and macOS
 >   checks are not done.
 >
 > [All releases](https://github.com/opencodepers/velith/releases) · [CHANGELOG](CHANGELOG.md)
@@ -390,9 +394,11 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.83.0)
+## What works today (v0.84.0)
 
-Current capabilities are listed below. Release-by-release history is in
+Current capabilities are listed below. Earlier releases: v0.82.0 added
+recursive enums and compiled Tree proofs; v0.83.0 added `match` wildcards,
+nested patterns and guards. Release-by-release history is in
 [CHANGELOG.md](CHANGELOG.md), newest first, one heading per version.
 
 - Lexer and parser with line and column positions and clear errors.
@@ -1022,6 +1028,25 @@ live. The budget page uses the same rail treatment for category filters.
   site release v0.68.1 rebuilds all 51 pages on Primer (spec chapter 40);
   the compiler package version stays v0.68.0.
 
+- Checked numbers and bounded recursion (v0.84): `Int` `+`, `-`, `*`, `/`, `%`
+  and unary `-` are always checked on C and Wasm. Overflow stops with named
+  error `E0330` (including `INT64_MIN / -1`, `-INT64_MIN` and intermediate
+  results), division or remainder by zero with `E0331`, and `INT64_MIN % -1`
+  is `0`; there is no fast-wrap release mode. Messages carry the operation,
+  file and line and match on both back ends. Recursion is limited to 4096
+  active user calls including `main`; the next call stops with `E0332`
+  `recursion limit exceeded: maximum call depth is 4096 frames` (measured
+  boundary `rec(4094)` passes and `rec(4095)` fails on both back ends;
+  unguarded measured crashes were 6825 frames max on Node Wasm after checked
+  codegen and about 523,815 on native C in this VM). The proof kernel adds
+  `int_induction` (base at 0, up step +1, down step -1) and proves
+  `wide_int_add_comm` (`forall a b: Int. iadd(a, b) == iadd(b, a)`) in 13
+  steps; `stdlib/wideproof.vel` is 11 theorems / 80 steps and 125 explanation
+  claims. Limits: no wrapping mode; browser/macOS stack depth and huge-frame
+  stack safety are unmeasured; sorted-list and general enum induction remain
+  unproved. Spec chapter 46. `compiler/tests/v084.test.ts` adds 4 Node tests
+  (476 total).
+
 Known limits: generic functions cannot be used as values (E0326); imports
 are whole-file only with no `pub` visibility; closures capture by value and
 cannot capture mutable references; custom hash functions on built-in key
@@ -1056,9 +1081,13 @@ compiler reports the first error per compile, and playground compilation runs
 on the main thread; the linter works one file at a time, so a top-level
 function called only from another file or from JavaScript still gets W0507
 in its own file; formatter comments inside expressions may move to the next
-statement boundary. Known v0.9 limits: CPU only (GPU back ends are blocked);
-`Tensor / Float` is not included. Planned next: more standard library,
-debugger, language server, foreign packages and `pub` visibility. See
+statement boundary. `Int` is always checked (no wrapping fast mode): overflow
+is `E0330` and division/remainder by zero is `E0331`; recursion is capped at
+4096 active user calls with `E0332` (not a proof of stack safety for huge
+frames, and browser/macOS stack depth is unmeasured); machine overflow and
+stack depth are not proved. Known v0.9 limits: CPU only (GPU back ends are
+blocked); `Tensor / Float` is not included. Planned next: more standard
+library, debugger, language server, foreign packages and `pub` visibility. See
 [ROADMAP.md](ROADMAP.md) and [TASKS.md](TASKS.md).
 
 ## Repository layout
@@ -1087,6 +1116,7 @@ debugger, language server, foreign packages and `pub` visibility. See
 - [Design system](docs/design-system.html)
 - [Primer site rebuild (spec 40, v0.68.1)](docs/spec/40-primer.md)
 - [Immersive front page — Beyond the Syntax (spec 45, v0.78.2, first shipped in v0.78.1)](docs/spec/45-immersive.md)
+- [Checked integers, recursion limit and Int induction (spec 46, v0.84.0)](docs/spec/46-checked-integers-recursion-and-int-induction.md)
 - [HTTP server walkthrough](docs/server.html)
 - [Public-key signatures](docs/signatures.html)
 - [TLS 1.3 handshake layer](docs/tls.html)
