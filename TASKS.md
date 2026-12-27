@@ -1,5 +1,16 @@
 # Tasks
 
+## Release v0.88.0 User enum schema induction, Int laws, sum lemmas, E0339 and REPL persistence (2026-12-27)
+
+- [x] Kernel bounded user enum schema (constructors, model-function equations, `enum_induction`) and P013 bridge; kernel 4074 formatted lines, no new axiom.
+- [x] `PList`, `plen`, `pappend`, `wide_plist_len_append` (8 steps), `wide_plist_len_two`, P004 false claims and P013 drift test.
+- [x] Int `idiv`/`irem`/`ipos` reductions and nine division/remainder/ordering theorems with P004 false floor and remainder evidence; limits in spec 50.
+- [x] `stdlib/mathproof.vel` `sum_append` (13 steps) and `sum_reverse` (11 steps), regenerated explanation (268 claims) and runtime check on C/Wasm.
+- [x] `E0339` same-scope immutable shadow diagnostic with identical C/Wasm message and help; spec chapter 16 row.
+- [x] REPL persistent history, `:history`, `:save`/`:load` with checker validation and restart tests on C/Wasm.
+- [x] `compiler/tests/v088.test.ts` (5 tests, 496 total), version 0.88.0, generated proof/built/gallery/playground data rebuilt, specs/README/ROADMAP/PROGRESS/DECISIONS updated, full checks green (site frontage left at v0.87.0).
+- [x] Release v0.88.0: PR, merge on green, delete branch, tag, GitHub release with tar.gz, zip and SHA256SUMS; verify through API; write `website-update-v0.88.0.md`.
+
 ## Release v0.87.0 Chain induction subset, more Int laws, text helpers, E0338 and REPL (2026-12-27)
 
 - [x] Kernel `Chain` proof type/terms (`end`, `link`), model functions (`clen`, `cappend`) and named `chain_induction` rule (3379 formatted lines, no new axiom/rule beyond it); `wide_chain_len_append` checked by `chain_induction` (8 steps); Chain model bridge with P013 drift rejection; spec chapters 38/49 and `docs/proofs.html` updated with honest open status for general enum induction.

@@ -20,6 +20,28 @@ struct Fact {
     formula: Sexp,
 }
 
+// v0.88: one user-declared enum schema shipped in the certificate.
+// Constructors are schema terms; model functions have one equation per variant.
+struct SchemaVariant {
+    name: String,
+    term: String,
+    fields: List<String>,
+}
+
+struct SchemaFn {
+    name: String,
+    ret: String,
+    params: List<String>,
+    eqCtor: List<String>,
+    eqBody: List<Sexp>,
+}
+
+struct Schema {
+    name: String,
+    variants: List<SchemaVariant>,
+    fns: List<SchemaFn>,
+}
+
 struct BlockInfo {
     givens: List<VarBinding>,
     assumes: List<Sexp>,
@@ -43,6 +65,7 @@ struct ProofResult {
 struct Ctx {
     facts: List<Fact>,
     vars: List<VarBinding>,
+    schema: Schema,
     declared: List<String>,
     results: List<ProofResult>,
     slots: List<String>,
@@ -335,8 +358,8 @@ fn show_sexp(s: Sexp) -> String {
     return h + "(" + join_sexps(xs, 1) + ")"
 }
 
-fn show_formula_norm(f: Sexp) -> String {
-    return show_sexp(norm_formula(f))
+fn show_formula_norm(s: Schema, f: Sexp) -> String {
+    return show_sexp(norm_formula(s, f))
 }
 
 // ---- types ----
@@ -365,8 +388,8 @@ fn type_fits(got: String, want: String) -> Bool {
     return false
 }
 
-fn expect_ty(t: Sexp, want: String, vars: List<VarBinding>) -> String {
-    let got = ty_of(t, vars)
+fn expect_ty(s: Schema, t: Sexp, want: String, vars: List<VarBinding>) -> String {
+    let got = ty_of(s, t, vars)
     if is_err(got) {
         return got
     }
@@ -376,32 +399,85 @@ fn expect_ty(t: Sexp, want: String, vars: List<VarBinding>) -> String {
     return ""
 }
 
-fn unary_ty(t: Sexp, want: String, result: String, vars: List<VarBinding>) -> String {
-    let r = expect_ty(arg(t, 1), want, vars)
+fn unary_ty(s: Schema, t: Sexp, want: String, result: String, vars: List<VarBinding>) -> String {
+    let r = expect_ty(s, arg(t, 1), want, vars)
     if is_err(r) {
         return r
     }
     return result
 }
 
-fn binary_ty(t: Sexp, wa: String, wb: String, result: String, vars: List<VarBinding>) -> String {
-    var r = expect_ty(arg(t, 1), wa, vars)
+fn binary_ty(
+    s: Schema,
+    t: Sexp,
+    wa: String,
+    wb: String,
+    result: String,
+    vars: List<VarBinding>,
+) -> String {
+    var r = expect_ty(s, arg(t, 1), wa, vars)
     if is_err(r) {
         return r
     }
-    r = expect_ty(arg(t, 2), wb, vars)
+    r = expect_ty(s, arg(t, 2), wb, vars)
     if is_err(r) {
         return r
     }
     return result
 }
 
-fn proof_type_ok(ty: String) -> Bool {
+fn empty_schema() -> Schema {
+    let vs: List<SchemaVariant> = []
+    let fs: List<SchemaFn> = []
+    return Schema { name: "", variants: vs, fns: fs }
+}
+
+fn schema_variant_index(s: Schema, name: String) -> Int {
+    var i = 0
+    while i < len(s.variants) {
+        if s.variants[i].name == name {
+            return i
+        }
+        i = i + 1
+    }
+    return 0 - 1
+}
+
+fn schema_fn_index(s: Schema, name: String) -> Int {
+    var i = 0
+    while i < len(s.fns) {
+        if s.fns[i].name == name {
+            return i
+        }
+        i = i + 1
+    }
+    return 0 - 1
+}
+
+fn schema_ctor_index(s: Schema, term: String) -> Int {
+    var i = 0
+    while i < len(s.variants) {
+        if s.variants[i].term == term {
+            return i
+        }
+        i = i + 1
+    }
+    return 0 - 1
+}
+
+fn schema_type_ok(ty: String) -> Bool {
     return ty == "Nat" || ty == "List<Nat>" || ty == "Bool" || ty == "Int" || ty == "Tree" ||
         ty == "Chain"
 }
 
-fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {
+fn proof_type_ok(s: Schema, ty: String) -> Bool {
+    if schema_type_ok(ty) {
+        return true
+    }
+    return s.name != "" && ty == s.name
+}
+
+fn ty_of(s: Schema, t: Sexp, vars: List<VarBinding>) -> String {
     if is_atom(t) {
         if is_int_atom(as_atom(t)) {
             return "Num"
@@ -409,6 +485,38 @@ fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {
         return find_var(as_atom(t), vars)
     }
     let h = head(t)
+    let cvi = schema_ctor_index(s, h)
+    if cvi >= 0 {
+        let v = s.variants[cvi]
+        if len(as_list(t)) - 1 != len(v.fields) {
+            return "ERR:" + h + " expects " + from_int(len(v.fields)) + " arguments"
+        }
+        var ci = 0
+        while ci < len(v.fields) {
+            let fr = expect_ty(s, arg(t, ci + 1), v.fields[ci], vars)
+            if is_err(fr) {
+                return fr
+            }
+            ci = ci + 1
+        }
+        return s.name
+    }
+    let sfi = schema_fn_index(s, h)
+    if sfi >= 0 {
+        let fdef = s.fns[sfi]
+        if len(as_list(t)) - 1 != len(fdef.params) {
+            return "ERR:" + h + " expects " + from_int(len(fdef.params)) + " arguments"
+        }
+        var pi = 0
+        while pi < len(fdef.params) {
+            let pr = expect_ty(s, arg(t, pi + 1), fdef.params[pi], vars)
+            if is_err(pr) {
+                return pr
+            }
+            pi = pi + 1
+        }
+        return fdef.ret
+    }
     if h == "nil" {
         if len(as_list(t)) != 1 {
             return "ERR:nil takes no arguments"
@@ -426,67 +534,67 @@ fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {
         if n != 1 {
             return "ERR:succ expects 1 argument"
         }
-        return unary_ty(t, "Nat", "Nat", vars)
+        return unary_ty(s, t, "Nat", "Nat", vars)
     }
     if h == "add" || h == "mul" {
         if n != 2 {
             return "ERR:" + h + " expects 2 arguments"
         }
-        return binary_ty(t, "Nat", "Nat", "Nat", vars)
+        return binary_ty(s, t, "Nat", "Nat", "Nat", vars)
     }
     if h == "leq" {
         if n != 2 {
             return "ERR:leq expects 2 arguments"
         }
-        return binary_ty(t, "Nat", "Nat", "Bool", vars)
+        return binary_ty(s, t, "Nat", "Nat", "Bool", vars)
     }
     if h == "min" || h == "sub" || h == "div" {
         if n != 2 {
             return "ERR:" + h + " expects 2 arguments"
         }
-        return binary_ty(t, "Nat", "Nat", "Nat", vars)
+        return binary_ty(s, t, "Nat", "Nat", "Nat", vars)
     }
     if h == "sum_to" {
         if n != 1 {
             return "ERR:sum_to expects 1 argument"
         }
-        return unary_ty(t, "Nat", "Nat", vars)
+        return unary_ty(s, t, "Nat", "Nat", vars)
     }
     if h == "len" {
         if n != 1 {
             return "ERR:len expects 1 argument"
         }
-        return unary_ty(t, "List<Nat>", "Nat", vars)
+        return unary_ty(s, t, "List<Nat>", "Nat", vars)
     }
     if h == "sum" || h == "sum_pos" {
         if n != 1 {
             return "ERR:" + h + " expects 1 argument"
         }
-        return unary_ty(t, "List<Nat>", "Nat", vars)
+        return unary_ty(s, t, "List<Nat>", "Nat", vars)
     }
     if h == "reverse" || h == "map_inc" || h == "map_inc2" {
         if n != 1 {
             return "ERR:" + h + " expects 1 argument"
         }
-        return unary_ty(t, "List<Nat>", "List<Nat>", vars)
+        return unary_ty(s, t, "List<Nat>", "List<Nat>", vars)
     }
     if h == "sorted" {
         if n != 1 {
             return "ERR:sorted expects 1 argument"
         }
-        return unary_ty(t, "List<Nat>", "Bool", vars)
+        return unary_ty(s, t, "List<Nat>", "Bool", vars)
     }
     if h == "append" {
         if n != 2 {
             return "ERR:append expects 2 arguments"
         }
-        return binary_ty(t, "List<Nat>", "List<Nat>", "List<Nat>", vars)
+        return binary_ty(s, t, "List<Nat>", "List<Nat>", "List<Nat>", vars)
     }
     if h == "cons" {
         if n != 2 {
             return "ERR:cons expects 2 arguments"
         }
-        return binary_ty(t, "Nat", "List<Nat>", "List<Nat>", vars)
+        return binary_ty(s, t, "Nat", "List<Nat>", "List<Nat>", vars)
     }
     if h == "leaf" {
         if n != 0 {
@@ -498,15 +606,15 @@ fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {
         if n != 3 {
             return "ERR:node expects 3 arguments"
         }
-        var tr = expect_ty(arg(t, 1), "Nat", vars)
+        var tr = expect_ty(s, arg(t, 1), "Nat", vars)
         if is_err(tr) {
             return tr
         }
-        tr = expect_ty(arg(t, 2), "Tree", vars)
+        tr = expect_ty(s, arg(t, 2), "Tree", vars)
         if is_err(tr) {
             return tr
         }
-        tr = expect_ty(arg(t, 3), "Tree", vars)
+        tr = expect_ty(s, arg(t, 3), "Tree", vars)
         if is_err(tr) {
             return tr
         }
@@ -516,13 +624,13 @@ fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {
         if n != 1 {
             return "ERR:" + h + " expects 1 argument"
         }
-        return unary_ty(t, "Tree", "Nat", vars)
+        return unary_ty(s, t, "Tree", "Nat", vars)
     }
     if h == "tmirror" {
         if n != 1 {
             return "ERR:tmirror expects 1 argument"
         }
-        return unary_ty(t, "Tree", "Tree", vars)
+        return unary_ty(s, t, "Tree", "Tree", vars)
     }
     if h == "end" {
         if n != 0 {
@@ -534,11 +642,11 @@ fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {
         if n != 2 {
             return "ERR:link expects 2 arguments"
         }
-        var lr = expect_ty(arg(t, 1), "Nat", vars)
+        var lr = expect_ty(s, arg(t, 1), "Nat", vars)
         if is_err(lr) {
             return lr
         }
-        lr = expect_ty(arg(t, 2), "Chain", vars)
+        lr = expect_ty(s, arg(t, 2), "Chain", vars)
         if is_err(lr) {
             return lr
         }
@@ -548,56 +656,68 @@ fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {
         if n != 1 {
             return "ERR:clen expects 1 argument"
         }
-        return unary_ty(t, "Chain", "Nat", vars)
+        return unary_ty(s, t, "Chain", "Nat", vars)
     }
     if h == "cappend" {
         if n != 2 {
             return "ERR:cappend expects 2 arguments"
         }
-        return binary_ty(t, "Chain", "Chain", "Chain", vars)
+        return binary_ty(s, t, "Chain", "Chain", "Chain", vars)
     }
     if h == "not" {
         if n != 1 {
             return "ERR:not expects 1 argument"
         }
-        return unary_ty(t, "Bool", "Bool", vars)
+        return unary_ty(s, t, "Bool", "Bool", vars)
     }
     if h == "andb" || h == "orb" {
         if n != 2 {
             return "ERR:" + h + " expects 2 arguments"
         }
-        return binary_ty(t, "Bool", "Bool", "Bool", vars)
+        return binary_ty(s, t, "Bool", "Bool", "Bool", vars)
     }
     if h == "iadd" || h == "isub" || h == "imul" {
         if n != 2 {
             return "ERR:" + h + " expects 2 arguments"
         }
-        return binary_ty(t, "Int", "Int", "Int", vars)
+        return binary_ty(s, t, "Int", "Int", "Int", vars)
     }
     if h == "ineg" {
         if n != 1 {
             return "ERR:ineg expects 1 argument"
         }
-        return unary_ty(t, "Int", "Int", vars)
+        return unary_ty(s, t, "Int", "Int", vars)
     }
     if h == "ileq" {
         if n != 2 {
             return "ERR:ileq expects 2 arguments"
         }
-        return binary_ty(t, "Int", "Int", "Bool", vars)
+        return binary_ty(s, t, "Int", "Int", "Bool", vars)
+    }
+    if h == "idiv" || h == "irem" {
+        if n != 2 {
+            return "ERR:" + h + " expects 2 arguments"
+        }
+        return binary_ty(s, t, "Int", "Int", "Int", vars)
+    }
+    if h == "ipos" {
+        if n != 1 {
+            return "ERR:ipos expects 1 argument"
+        }
+        return unary_ty(s, t, "Nat", "Int", vars)
     }
     return "ERR:unknown proof function `" + h + "`"
 }
 
-fn check_eq_formula(f: Sexp, vars: List<VarBinding>) -> String {
+fn check_eq_formula(s: Schema, f: Sexp, vars: List<VarBinding>) -> String {
     if len(as_list(f)) != 3 {
         return "ERR:equality needs two sides"
     }
-    let ta = ty_of(arg(f, 1), vars)
+    let ta = ty_of(s, arg(f, 1), vars)
     if is_err(ta) {
         return ta
     }
-    let tb = ty_of(arg(f, 2), vars)
+    let tb = ty_of(s, arg(f, 2), vars)
     if is_err(tb) {
         return tb
     }
@@ -610,18 +730,18 @@ fn check_eq_formula(f: Sexp, vars: List<VarBinding>) -> String {
     return ""
 }
 
-fn check_binary_formula(f: Sexp, vars: List<VarBinding>) -> String {
+fn check_binary_formula(s: Schema, f: Sexp, vars: List<VarBinding>) -> String {
     if len(as_list(f)) != 3 {
         return "ERR:" + head(f) + " needs two formula sides"
     }
-    let r = check_formula(arg(f, 1), vars)
+    let r = check_formula(s, arg(f, 1), vars)
     if is_err(r) {
         return r
     }
-    return check_formula(arg(f, 2), vars)
+    return check_formula(s, arg(f, 2), vars)
 }
 
-fn check_quantifier_formula(f: Sexp, vars: List<VarBinding>) -> String {
+fn check_quantifier_formula(s: Schema, f: Sexp, vars: List<VarBinding>) -> String {
     if len(as_list(f)) != 4 {
         return "ERR:" + head(f) + " needs a variable, a type, and a body"
     }
@@ -630,28 +750,28 @@ fn check_quantifier_formula(f: Sexp, vars: List<VarBinding>) -> String {
     if name == "" {
         return "ERR:quantifier variable name is empty"
     }
-    if !proof_type_ok(ty) {
+    if !proof_type_ok(s, ty) {
         return "ERR:unknown quantifier type `" + ty + "`"
     }
     push(vars, VarBinding { name: name, ty: ty })
-    let r = check_formula(arg(f, 3), vars)
+    let r = check_formula(s, arg(f, 3), vars)
     remove_at(vars, len(vars) - 1)
     return r
 }
 
-fn check_formula(f: Sexp, vars: List<VarBinding>) -> String {
+fn check_formula(s: Schema, f: Sexp, vars: List<VarBinding>) -> String {
     if is_atom(f) {
         return "ERR:expected a formula, found term `" + show_sexp(f) + "`"
     }
     let h = head(f)
     if h == "eq" {
-        return check_eq_formula(f, vars)
+        return check_eq_formula(s, f, vars)
     }
     if h == "and" || h == "imp" {
-        return check_binary_formula(f, vars)
+        return check_binary_formula(s, f, vars)
     }
     if h == "forall" || h == "exists" {
-        return check_quantifier_formula(f, vars)
+        return check_quantifier_formula(s, f, vars)
     }
     return "ERR:expected a formula headed by ==, &&, ->, forall, or exists; found `" + show_sexp(f) +
         "`"
@@ -767,16 +887,16 @@ fn subst_formula(f: Sexp, name: String, repl: Sexp) -> Sexp {
 }
 
 // ---- reduction by the fixed definitions ----
-fn norm_succ(x: Sexp) -> Sexp {
+fn norm_succ(s: Schema, x: Sexp) -> Sexp {
     if is_nat(x) {
         return nat(nat_val(x) + 1)
     }
     return mk_app("succ", x)
 }
 
-fn norm_add(a: Sexp, b: Sexp) -> Sexp {
-    let x = norm_term(a)
-    let y = norm_term(b)
+fn norm_add(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    let y = norm_term(s, b)
     if is_nat(y) && nat_val(y) == 0 {
         return x
     }
@@ -785,17 +905,17 @@ fn norm_add(a: Sexp, b: Sexp) -> Sexp {
         if n == 0 {
             return y
         }
-        return norm_succ(norm_add(nat(n - 1), y))
+        return norm_succ(s, norm_add(s, nat(n - 1), y))
     }
     if head(x) == "succ" {
-        return norm_succ(norm_add(arg(x, 1), y))
+        return norm_succ(s, norm_add(s, arg(x, 1), y))
     }
     return mk_bin("add", x, y)
 }
 
-fn norm_mul(a: Sexp, b: Sexp) -> Sexp {
-    let x = norm_term(a)
-    let y = norm_term(b)
+fn norm_mul(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    let y = norm_term(s, b)
     if is_nat(y) && nat_val(y) == 0 {
         return nat(0)
     }
@@ -804,17 +924,17 @@ fn norm_mul(a: Sexp, b: Sexp) -> Sexp {
         if n == 0 {
             return nat(0)
         }
-        return norm_add(y, norm_mul(nat(n - 1), y))
+        return norm_add(s, y, norm_mul(s, nat(n - 1), y))
     }
     if head(x) == "succ" {
-        return norm_add(y, norm_mul(arg(x, 1), y))
+        return norm_add(s, y, norm_mul(s, arg(x, 1), y))
     }
     return mk_bin("mul", x, y)
 }
 
-fn norm_min(a: Sexp, b: Sexp) -> Sexp {
-    let x = norm_term(a)
-    let y = norm_term(b)
+fn norm_min(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    let y = norm_term(s, b)
     if sexp_eq(x, y) {
         return x
     }
@@ -832,7 +952,7 @@ fn norm_min(a: Sexp, b: Sexp) -> Sexp {
             return nat(0)
         }
         if head(y) == "succ" {
-            return norm_succ(norm_min(nat(n - 1), arg(y, 1)))
+            return norm_succ(s, norm_min(s, nat(n - 1), arg(y, 1)))
         }
         return mk_bin("min", x, y)
     }
@@ -842,19 +962,19 @@ fn norm_min(a: Sexp, b: Sexp) -> Sexp {
             return nat(0)
         }
         if head(x) == "succ" {
-            return norm_succ(norm_min(arg(x, 1), nat(m - 1)))
+            return norm_succ(s, norm_min(s, arg(x, 1), nat(m - 1)))
         }
         return mk_bin("min", x, y)
     }
     if head(x) == "succ" && head(y) == "succ" {
-        return norm_succ(norm_min(arg(x, 1), arg(y, 1)))
+        return norm_succ(s, norm_min(s, arg(x, 1), arg(y, 1)))
     }
     return mk_bin("min", x, y)
 }
 
-fn norm_sub(a: Sexp, b: Sexp) -> Sexp {
-    let x = norm_term(a)
-    let y = norm_term(b)
+fn norm_sub(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    let y = norm_term(s, b)
     if sexp_eq(x, y) {
         return nat(0)
     }
@@ -872,7 +992,7 @@ fn norm_sub(a: Sexp, b: Sexp) -> Sexp {
             return x
         }
         if head(x) == "succ" {
-            return norm_sub(arg(x, 1), nat(m - 1))
+            return norm_sub(s, arg(x, 1), nat(m - 1))
         }
         return mk_bin("sub", x, y)
     }
@@ -882,12 +1002,12 @@ fn norm_sub(a: Sexp, b: Sexp) -> Sexp {
             return nat(0)
         }
         if head(y) == "succ" {
-            return norm_sub(nat(n - 1), arg(y, 1))
+            return norm_sub(s, nat(n - 1), arg(y, 1))
         }
         return mk_bin("sub", x, y)
     }
     if head(x) == "succ" && head(y) == "succ" {
-        return norm_sub(arg(x, 1), arg(y, 1))
+        return norm_sub(s, arg(x, 1), arg(y, 1))
     }
     return mk_bin("sub", x, y)
 }
@@ -902,9 +1022,9 @@ fn nat_div(n: Int, d: Int) -> Int {
     return q
 }
 
-fn norm_div(a: Sexp, b: Sexp) -> Sexp {
-    let x = norm_term(a)
-    let y = norm_term(b)
+fn norm_div(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    let y = norm_term(s, b)
     if is_nat(x) && is_nat(y) {
         let d = nat_val(y)
         if d == 0 {
@@ -918,44 +1038,44 @@ fn norm_div(a: Sexp, b: Sexp) -> Sexp {
     return mk_bin("div", x, y)
 }
 
-fn norm_len(a: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn norm_len(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if is_nil(x) {
         return nat(0)
     }
     if head(x) == "cons" {
-        return norm_succ(norm_len(arg(x, 2)))
+        return norm_succ(s, norm_len(s, arg(x, 2)))
     }
     return mk_app("len", x)
 }
 
-fn norm_append(a: Sexp, b: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn norm_append(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if is_nil(x) {
-        return norm_term(b)
+        return norm_term(s, b)
     }
     if head(x) == "cons" {
-        return mk_cons(arg(x, 1), norm_append(arg(x, 2), b))
+        return mk_cons(arg(x, 1), norm_append(s, arg(x, 2), b))
     }
-    return mk_bin("append", x, norm_term(b))
+    return mk_bin("append", x, norm_term(s, b))
 }
 
-fn norm_reverse(a: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn norm_reverse(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if is_nil(x) {
         return x
     }
     if head(x) == "cons" {
-        let rest = norm_reverse(arg(x, 2))
-        return norm_append(rest, mk_cons(arg(x, 1), mk_nil()))
+        let rest = norm_reverse(s, arg(x, 2))
+        return norm_append(s, rest, mk_cons(arg(x, 1), mk_nil()))
     }
     return mk_app("reverse", x)
 }
 
 // v0.85 fixed sorted-list predicate: true for nil and one element; for two or
 // more elements it checks the first pair and the rest of the list.
-fn norm_sorted(a: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn norm_sorted(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if is_nil(x) {
         return mk_bool(true)
     }
@@ -965,74 +1085,74 @@ fn norm_sorted(a: Sexp) -> Sexp {
             return mk_bool(true)
         }
         if head(rest) == "cons" {
-            return norm_andb(norm_leq(arg(x, 1), arg(rest, 1)), norm_sorted(rest))
+            return norm_andb(s, norm_leq(s, arg(x, 1), arg(rest, 1)), norm_sorted(s, rest))
         }
     }
     return mk_app("sorted", x)
 }
 
-fn norm_sum(a: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn norm_sum(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if is_nil(x) {
         return nat(0)
     }
     if head(x) == "cons" {
-        return norm_add(arg(x, 1), norm_sum(arg(x, 2)))
+        return norm_add(s, arg(x, 1), norm_sum(s, arg(x, 2)))
     }
     return mk_app("sum", x)
 }
 
-fn norm_sum_pos(a: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn norm_sum_pos(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if is_nil(x) {
         return nat(0)
     }
     if head(x) == "cons" {
-        return norm_add(norm_succ(arg(x, 1)), norm_sum_pos(arg(x, 2)))
+        return norm_add(s, norm_succ(s, arg(x, 1)), norm_sum_pos(s, arg(x, 2)))
     }
     return mk_app("sum_pos", x)
 }
 
-fn norm_map_inc(a: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn norm_map_inc(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if is_nil(x) {
         return x
     }
     if head(x) == "cons" {
-        return mk_cons(norm_succ(arg(x, 1)), norm_map_inc(arg(x, 2)))
+        return mk_cons(norm_succ(s, arg(x, 1)), norm_map_inc(s, arg(x, 2)))
     }
     return mk_app("map_inc", x)
 }
 
-fn norm_map_inc2(a: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn norm_map_inc2(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if is_nil(x) {
         return x
     }
     if head(x) == "cons" {
-        return mk_cons(norm_succ(norm_succ(arg(x, 1))), norm_map_inc2(arg(x, 2)))
+        return mk_cons(norm_succ(s, norm_succ(s, arg(x, 1))), norm_map_inc2(s, arg(x, 2)))
     }
     return mk_app("map_inc2", x)
 }
 
-fn norm_sum_to(a: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn norm_sum_to(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if is_nat(x) {
         let n = nat_val(x)
         if n == 0 {
             return nat(0)
         }
-        return norm_add(nat(n), norm_sum_to(nat(n - 1)))
+        return norm_add(s, nat(n), norm_sum_to(s, nat(n - 1)))
     }
     if head(x) == "succ" {
-        return norm_add(x, norm_sum_to(arg(x, 1)))
+        return norm_add(s, x, norm_sum_to(s, arg(x, 1)))
     }
     return mk_app("sum_to", x)
 }
 
-fn norm_leq(a: Sexp, b: Sexp) -> Sexp {
-    let x = norm_term(a)
-    let y = norm_term(b)
+fn norm_leq(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    let y = norm_term(s, b)
     if is_nat(x) {
         let n = nat_val(x)
         if n == 0 {
@@ -1044,10 +1164,10 @@ fn norm_leq(a: Sexp, b: Sexp) -> Sexp {
             if m == 0 {
                 return mk_bool(false)
             }
-            return norm_leq(xp, nat(m - 1))
+            return norm_leq(s, xp, nat(m - 1))
         }
         if head(y) == "succ" {
-            return norm_leq(xp, arg(y, 1))
+            return norm_leq(s, xp, arg(y, 1))
         }
         return mk_bin("leq", x, y)
     }
@@ -1058,10 +1178,10 @@ fn norm_leq(a: Sexp, b: Sexp) -> Sexp {
             if m == 0 {
                 return mk_bool(false)
             }
-            return norm_leq(xp, nat(m - 1))
+            return norm_leq(s, xp, nat(m - 1))
         }
         if head(y) == "succ" {
-            return norm_leq(xp, arg(y, 1))
+            return norm_leq(s, xp, arg(y, 1))
         }
         return mk_bin("leq", x, y)
     }
@@ -1076,8 +1196,8 @@ fn bool_value(s: Sexp) -> Bool {
     return as_atom(arg(s, 1)) == "true"
 }
 
-fn norm_not(a: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn norm_not(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if is_bool_term(x) {
         if bool_value(x) {
             return mk_bool(false)
@@ -1090,9 +1210,9 @@ fn norm_not(a: Sexp) -> Sexp {
     return mk_app("not", x)
 }
 
-fn norm_andb(a: Sexp, b: Sexp) -> Sexp {
-    let x = norm_term(a)
-    let y = norm_term(b)
+fn norm_andb(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    let y = norm_term(s, b)
     if is_bool_term(x) && is_bool_term(y) {
         if bool_value(x) && bool_value(y) {
             return mk_bool(true)
@@ -1117,9 +1237,9 @@ fn norm_andb(a: Sexp, b: Sexp) -> Sexp {
     return mk_bin("andb", x, y)
 }
 
-fn norm_orb(a: Sexp, b: Sexp) -> Sexp {
-    let x = norm_term(a)
-    let y = norm_term(b)
+fn norm_orb(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    let y = norm_term(s, b)
     if is_bool_term(x) && is_bool_term(y) {
         if bool_value(x) || bool_value(y) {
             return mk_bool(true)
@@ -1199,14 +1319,118 @@ fn iadd_build(terms: List<Sexp>, lit: Int) -> Sexp {
     return res
 }
 
-fn norm_iadd(a: Sexp, b: Sexp) -> Sexp {
-    let terms: List<Sexp> = []
-    let lit = iadd_flatten(norm_term(a), terms) + iadd_flatten(norm_term(b), terms)
-    return iadd_build(terms, lit)
+fn int_term_known_nonzero(t: Sexp) -> Bool {
+    if is_int_lit(t) {
+        return int_lit_val(t) != 0
+    }
+    if head(t) == "ipos" && len(as_list(t)) == 2 {
+        let a = arg(t, 1)
+        if head(a) == "succ" {
+            return true
+        }
+        if is_nat(a) && nat_val(a) > 0 {
+            return true
+        }
+    }
+    if head(t) == "ineg" && len(as_list(t)) == 2 {
+        return int_term_known_nonzero(arg(t, 1))
+    }
+    return false
 }
 
-fn norm_ineg(a: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn is_positive_int_term(t: Sexp) -> Bool {
+    if head(t) == "ipos" && len(as_list(t)) == 2 {
+        let a = arg(t, 1)
+        if head(a) == "succ" {
+            return true
+        }
+        if is_nat(a) && nat_val(a) > 0 {
+            return true
+        }
+    }
+    return false
+}
+
+fn imul_idiv_dividend(t: Sexp, div: Sexp) -> Sexp {
+    if head(t) != "imul" || len(as_list(t)) != 3 {
+        return atom("")
+    }
+    let x = arg(t, 1)
+    let y = arg(t, 2)
+    if head(x) == "idiv" && len(as_list(x)) == 3 && sexp_eq(arg(x, 2), div) {
+        return arg(x, 1)
+    }
+    if head(y) == "idiv" && len(as_list(y)) == 3 && sexp_eq(arg(y, 2), div) {
+        return arg(y, 1)
+    }
+    return atom("")
+}
+
+fn has_int_item(xs: List<Int>, v: Int) -> Bool {
+    var i = 0
+    while i < len(xs) {
+        if xs[i] == v {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// v0.88: recombine one (idiv(a, d) * d) with its matching (irem(a, d))
+// into a, for a divisor whose nonzero status is syntactically known.
+fn iadd_recombine(terms: List<Sexp>) -> List<Sexp> {
+    let used: List<Int> = []
+    let out: List<Sexp> = []
+    var i = 0
+    while i < len(terms) {
+        if !has_int_item(used, i) && head(terms[i]) == "imul" {
+            let x = arg(terms[i], 1)
+            let y = arg(terms[i], 2)
+            let cands: List<Sexp> = [x, y]
+            var ci = 0
+            var matched = false
+            while ci < 2 && !matched {
+                let d = cands[ci]
+                if int_term_known_nonzero(d) {
+                    let a = imul_idiv_dividend(terms[i], d)
+                    if !sexp_eq(a, atom("")) {
+                        var j = 0
+                        while j < len(terms) {
+                            if j != i && !has_int_item(used, j) && head(terms[j]) == "irem" &&
+                                len(as_list(terms[j])) == 3 &&
+                                sexp_eq(arg(terms[j], 1), a) &&
+                                sexp_eq(arg(terms[j], 2), d) {
+                                push(out, a)
+                                push(used, i)
+                                push(used, j)
+                                matched = true
+                                break
+                            }
+                            j = j + 1
+                        }
+                    }
+                }
+                ci = ci + 1
+            }
+        }
+        if !has_int_item(used, i) {
+            push(out, terms[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn norm_iadd(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let terms: List<Sexp> = []
+    let lit = iadd_flatten(norm_term(s, a), terms) + iadd_flatten(norm_term(s, b), terms)
+    let kept = iadd_recombine(terms)
+    return iadd_build(kept, lit)
+}
+
+fn norm_ineg(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if is_int_lit(x) {
         return atom(from_int(0 - int_lit_val(x)))
     }
@@ -1216,9 +1440,9 @@ fn norm_ineg(a: Sexp) -> Sexp {
     return mk_app("ineg", x)
 }
 
-fn norm_isub(a: Sexp, b: Sexp) -> Sexp {
-    let x = norm_term(a)
-    let y = norm_term(b)
+fn norm_isub(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    let y = norm_term(s, b)
     if is_int_lit(x) && is_int_lit(y) {
         return atom(from_int(int_lit_val(x) - int_lit_val(y)))
     }
@@ -1233,12 +1457,12 @@ fn norm_isub(a: Sexp, b: Sexp) -> Sexp {
             return arg(x, 2)
         }
     }
-    return norm_iadd(x, norm_ineg(y))
+    return norm_iadd(s, x, norm_ineg(s, y))
 }
 
-fn norm_imul(a: Sexp, b: Sexp) -> Sexp {
-    let x = norm_term(a)
-    let y = norm_term(b)
+fn norm_imul(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    let y = norm_term(s, b)
     if is_int_lit(x) && is_int_lit(y) {
         return atom(from_int(int_lit_val(x) * int_lit_val(y)))
     }
@@ -1251,7 +1475,7 @@ fn norm_imul(a: Sexp, b: Sexp) -> Sexp {
             return y
         }
         if n == 0 - 1 {
-            return norm_ineg(y)
+            return norm_ineg(s, y)
         }
     }
     if is_int_lit(y) {
@@ -1263,30 +1487,36 @@ fn norm_imul(a: Sexp, b: Sexp) -> Sexp {
             return x
         }
         if n == 0 - 1 {
-            return norm_ineg(x)
+            return norm_ineg(s, x)
         }
+    }
+    // v0.88: keep the quotient-times-divisor product intact so the division
+    // recombine rule can pair it with its remainder, including negative divisors.
+    if head(x) == "idiv" && len(as_list(x)) == 3 && sexp_eq(arg(x, 2), y) {
+        return mk_bin("imul", x, y)
+    }
+    if head(y) == "idiv" && len(as_list(y)) == 3 && sexp_eq(arg(y, 2), x) {
+        return mk_bin("imul", x, y)
     }
     // v0.86: integer multiplication normalizes signs and distributes over
     // addition on both sides. This is a fixed reduction rule, not a new axiom:
     // it is the ring normalization of the checked Int model.
     if head(x) == "ineg" && len(as_list(x)) == 2 {
-        return norm_ineg(norm_imul(arg(x, 1), y))
+        return norm_ineg(s, norm_imul(s, arg(x, 1), y))
     }
     if head(y) == "ineg" && len(as_list(y)) == 2 {
-        return norm_ineg(norm_imul(x, arg(y, 1)))
+        return norm_ineg(s, norm_imul(s, x, arg(y, 1)))
     }
     if head(x) == "iadd" && len(as_list(x)) == 3 {
-        return norm_iadd(norm_imul(arg(x, 1), y), norm_imul(arg(x, 2), y))
+        return norm_iadd(s, norm_imul(s, arg(x, 1), y), norm_imul(s, arg(x, 2), y))
     }
     if head(y) == "iadd" && len(as_list(y)) == 3 {
-        return norm_iadd(norm_imul(x, arg(y, 1)), norm_imul(x, arg(y, 2)))
+        return norm_iadd(s, norm_imul(s, x, arg(y, 1)), norm_imul(s, x, arg(y, 2)))
     }
     return mk_bin("imul", x, y)
 }
 
-fn norm_ileq(a: Sexp, b: Sexp) -> Sexp {
-    let x = norm_term(a)
-    let y = norm_term(b)
+fn norm_ileq_n(s: Schema, x: Sexp, y: Sexp) -> Sexp {
     if is_int_lit(x) && is_int_lit(y) {
         if int_lit_val(x) <= int_lit_val(y) {
             return mk_bool(true)
@@ -1296,66 +1526,270 @@ fn norm_ileq(a: Sexp, b: Sexp) -> Sexp {
     if sexp_eq(x, y) {
         return mk_bool(true)
     }
+    // v0.88: adding the same summand on both sides preserves order.
+    if head(x) == "iadd" && len(as_list(x)) == 3 && head(y) == "iadd" && len(as_list(y)) == 3 {
+        if sexp_eq(arg(x, 2), arg(y, 2)) {
+            return norm_ileq_n(s, arg(x, 1), arg(y, 1))
+        }
+        if sexp_eq(arg(x, 1), arg(y, 1)) {
+            return norm_ileq_n(s, arg(x, 2), arg(y, 2))
+        }
+    }
+    // v0.88: truncating remainder magnitude bound: -d <= irem(a, d) <= d
+    // for a syntactically positive divisor d (ipos(succ(...))).
+    if head(x) == "ineg" && len(as_list(x)) == 2 && head(y) == "irem" && len(as_list(y)) == 3 {
+        if sexp_eq(arg(x, 1), arg(y, 2)) && is_positive_int_term(arg(x, 1)) {
+            return mk_bool(true)
+        }
+    }
+    if head(x) == "irem" && len(as_list(x)) == 3 && sexp_eq(arg(x, 2), y) && is_positive_int_term(y) {
+        return mk_bool(true)
+    }
     return mk_bin("ileq", x, y)
 }
 
-fn norm_tsize(a: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn norm_ileq(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    return norm_ileq_n(s, norm_term(s, a), norm_term(s, b))
+}
+
+fn norm_ipos(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    if is_nat(x) {
+        return atom(from_int(nat_val(x)))
+    }
+    return mk_app("ipos", x)
+}
+
+fn norm_idiv(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    let y = norm_term(s, b)
+    if is_int_lit(x) && is_int_lit(y) {
+        let d = int_lit_val(y)
+        if d != 0 {
+            return atom(from_int(int_lit_val(x) / d))
+        }
+        return mk_bin("idiv", x, y)
+    }
+    if is_int_lit(y) {
+        let d = int_lit_val(y)
+        if d == 1 {
+            return x
+        }
+        if d == 0 - 1 {
+            return norm_ineg(s, x)
+        }
+    }
+    if int_term_known_nonzero(y) && sexp_eq(x, atom("0")) {
+        return atom("0")
+    }
+    return mk_bin("idiv", x, y)
+}
+
+fn norm_irem(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    let y = norm_term(s, b)
+    if is_int_lit(x) && is_int_lit(y) {
+        let d = int_lit_val(y)
+        if d != 0 {
+            let n = int_lit_val(x)
+            let q = n / d
+            return atom(from_int(n - q * d))
+        }
+        return mk_bin("irem", x, y)
+    }
+    if is_int_lit(y) {
+        let d = int_lit_val(y)
+        if d == 1 || d == 0 - 1 {
+            return atom("0")
+        }
+    }
+    if int_term_known_nonzero(y) && sexp_eq(x, atom("0")) {
+        return atom("0")
+    }
+    return mk_bin("irem", x, y)
+}
+
+fn norm_tsize(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if head(x) == "leaf" && len(as_list(x)) == 1 {
         return atom("0")
     }
     if head(x) == "node" && len(as_list(x)) == 4 {
-        return norm_succ(norm_add(norm_tsize(arg(x, 2)), norm_tsize(arg(x, 3))))
+        return norm_succ(s, norm_add(s, norm_tsize(s, arg(x, 2)), norm_tsize(s, arg(x, 3))))
     }
     return mk_app("tsize", x)
 }
 
-fn norm_tsum(a: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn norm_tsum(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if head(x) == "leaf" && len(as_list(x)) == 1 {
         return atom("0")
     }
     if head(x) == "node" && len(as_list(x)) == 4 {
-        return norm_add(arg(x, 1), norm_add(norm_tsum(arg(x, 2)), norm_tsum(arg(x, 3))))
+        return norm_add(s, arg(x, 1), norm_add(s, norm_tsum(s, arg(x, 2)), norm_tsum(s, arg(x, 3))))
     }
     return mk_app("tsum", x)
 }
 
-fn norm_tmirror(a: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn norm_tmirror(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if head(x) == "leaf" && len(as_list(x)) == 1 {
         return x
     }
     if head(x) == "node" && len(as_list(x)) == 4 {
-        return mk_node(norm_term(arg(x, 1)), norm_tmirror(arg(x, 3)), norm_tmirror(arg(x, 2)))
+        return mk_node(
+            norm_term(s, arg(x, 1)),
+            norm_tmirror(s, arg(x, 3)),
+            norm_tmirror(s, arg(x, 2)),
+        )
     }
     return mk_app("tmirror", x)
 }
 
-fn norm_clen(a: Sexp) -> Sexp {
-    let x = norm_term(a)
+fn norm_clen(s: Schema, a: Sexp) -> Sexp {
+    let x = norm_term(s, a)
     if head(x) == "end" && len(as_list(x)) == 1 {
         return atom("0")
     }
     if head(x) == "link" && len(as_list(x)) == 3 {
-        return norm_succ(norm_clen(arg(x, 2)))
+        return norm_succ(s, norm_clen(s, arg(x, 2)))
     }
     return mk_app("clen", x)
 }
 
-fn norm_cappend(a: Sexp, b: Sexp) -> Sexp {
-    let x = norm_term(a)
-    let y = norm_term(b)
+fn norm_cappend(s: Schema, a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(s, a)
+    let y = norm_term(s, b)
     if head(x) == "end" && len(as_list(x)) == 1 {
         return y
     }
     if head(x) == "link" && len(as_list(x)) == 3 {
-        return mk_link(norm_term(arg(x, 1)), norm_cappend(arg(x, 2), y))
+        return mk_link(norm_term(s, arg(x, 1)), norm_cappend(s, arg(x, 2), y))
     }
     return mk_bin("cappend", x, y)
 }
 
-fn norm_term(t: Sexp) -> Sexp {
+struct SchemaEnv {
+    name: String,
+    value: Sexp,
+}
+
+fn env_find(env: List<SchemaEnv>, name: String) -> Sexp {
+    var i = 0
+    while i < len(env) {
+        if env[i].name == name {
+            return env[i].value
+        }
+        i = i + 1
+    }
+    return atom("")
+}
+
+fn env_has(env: List<SchemaEnv>, name: String) -> Bool {
+    var i = 0
+    while i < len(env) {
+        if env[i].name == name {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn norm_sfn(s: Schema, name: String, args: List<Sexp>) -> Sexp {
+    let fi = schema_fn_index(s, name)
+    if fi < 0 {
+        return t_fallback(name, args)
+    }
+    let fdef = s.fns[fi]
+    let normArgs: List<Sexp> = []
+    var ai = 0
+    while ai < len(args) {
+        push(normArgs, norm_term(s, args[ai]))
+        ai = ai + 1
+    }
+    if len(normArgs) != len(fdef.params) || len(normArgs) == 0 {
+        return t_fallback(name, normArgs)
+    }
+    let first = normArgs[0]
+    let vi = schema_ctor_index(s, head(first))
+    if vi < 0 || head(first) == "" {
+        return t_fallback(name, normArgs)
+    }
+    let v = s.variants[vi]
+    let cargs = as_list(first)
+    if len(cargs) - 1 != len(v.fields) {
+        return t_fallback(name, normArgs)
+    }
+    var ei = 0 - 1
+    var k = 0
+    while k < len(fdef.eqCtor) {
+        if fdef.eqCtor[k] == v.name {
+            ei = k
+        }
+        k = k + 1
+    }
+    if ei < 0 {
+        return t_fallback(name, normArgs)
+    }
+    let env: List<SchemaEnv> = []
+    k = 0
+    while k < len(v.fields) {
+        push(env, SchemaEnv { name: "$f" + from_int(k), value: norm_term(s, cargs[k + 1]) })
+        k = k + 1
+    }
+    k = 1
+    while k < len(normArgs) {
+        push(env, SchemaEnv { name: "$p" + from_int(k), value: normArgs[k] })
+        k = k + 1
+    }
+    let raw = schema_eval(s, fdef, fdef.eqBody[ei], env)
+    return norm_term(s, raw)
+}
+
+fn t_fallback(name: String, args: List<Sexp>) -> Sexp {
+    let out: List<Sexp> = [atom(name)]
+    var i = 0
+    while i < len(args) {
+        push(out, args[i])
+        i = i + 1
+    }
+    return lst(out)
+}
+
+fn schema_eval(s: Schema, fdef: SchemaFn, t: Sexp, env: List<SchemaEnv>) -> Sexp {
+    if is_atom(t) {
+        let name = as_atom(t)
+        if env_has(env, name) {
+            return env_find(env, name)
+        }
+        return t
+    }
+    let xs = as_list(t)
+    if len(xs) == 0 {
+        return t
+    }
+    let h = as_atom(xs[0])
+    if h == fdef.name && len(xs) >= 2 && is_atom(xs[1]) && env_has(env, as_atom(xs[1])) {
+        let recVal = env_find(env, as_atom(xs[1]))
+        let callArgs: List<Sexp> = [recVal]
+        var j = 2
+        while j < len(xs) {
+            push(callArgs, schema_eval(s, fdef, xs[j], env))
+            j = j + 1
+        }
+        return norm_sfn(s, fdef.name, callArgs)
+    }
+    let out: List<Sexp> = []
+    var i = 0
+    while i < len(xs) {
+        push(out, schema_eval(s, fdef, xs[i], env))
+        i = i + 1
+    }
+    return lst(out)
+}
+
+fn norm_term(s: Schema, t: Sexp) -> Sexp {
     if is_atom(t) {
         return t
     }
@@ -1363,128 +1797,156 @@ fn norm_term(t: Sexp) -> Sexp {
     if h == "nil" || h == "bool" || h == "leaf" {
         return t
     }
+    let cvi = schema_ctor_index(s, h)
+    if cvi >= 0 {
+        let out: List<Sexp> = [atom(h)]
+        var ai = 1
+        while ai < len(as_list(t)) {
+            push(out, norm_term(s, arg(t, ai)))
+            ai = ai + 1
+        }
+        return lst(out)
+    }
+    if schema_fn_index(s, h) >= 0 {
+        let sargs: List<Sexp> = []
+        var si = 1
+        while si < len(as_list(t)) {
+            push(sargs, arg(t, si))
+            si = si + 1
+        }
+        return norm_sfn(s, h, sargs)
+    }
+    if h == "ipos" {
+        return norm_ipos(s, arg(t, 1))
+    }
+    if h == "idiv" {
+        return norm_idiv(s, arg(t, 1), arg(t, 2))
+    }
+    if h == "irem" {
+        return norm_irem(s, arg(t, 1), arg(t, 2))
+    }
     if h == "node" {
-        return mk_node(norm_term(arg(t, 1)), norm_term(arg(t, 2)), norm_term(arg(t, 3)))
+        return mk_node(norm_term(s, arg(t, 1)), norm_term(s, arg(t, 2)), norm_term(s, arg(t, 3)))
     }
     if h == "not" {
-        return norm_not(arg(t, 1))
+        return norm_not(s, arg(t, 1))
     }
     if h == "andb" {
-        return norm_andb(arg(t, 1), arg(t, 2))
+        return norm_andb(s, arg(t, 1), arg(t, 2))
     }
     if h == "orb" {
-        return norm_orb(arg(t, 1), arg(t, 2))
+        return norm_orb(s, arg(t, 1), arg(t, 2))
     }
     if h == "iadd" {
-        return norm_iadd(arg(t, 1), arg(t, 2))
+        return norm_iadd(s, arg(t, 1), arg(t, 2))
     }
     if h == "ineg" {
-        return norm_ineg(arg(t, 1))
+        return norm_ineg(s, arg(t, 1))
     }
     if h == "isub" {
-        return norm_isub(arg(t, 1), arg(t, 2))
+        return norm_isub(s, arg(t, 1), arg(t, 2))
     }
     if h == "imul" {
-        return norm_imul(arg(t, 1), arg(t, 2))
+        return norm_imul(s, arg(t, 1), arg(t, 2))
     }
     if h == "ileq" {
-        return norm_ileq(arg(t, 1), arg(t, 2))
+        return norm_ileq(s, arg(t, 1), arg(t, 2))
     }
     if h == "tsize" {
-        return norm_tsize(arg(t, 1))
+        return norm_tsize(s, arg(t, 1))
     }
     if h == "tsum" {
-        return norm_tsum(arg(t, 1))
+        return norm_tsum(s, arg(t, 1))
     }
     if h == "tmirror" {
-        return norm_tmirror(arg(t, 1))
+        return norm_tmirror(s, arg(t, 1))
     }
     if h == "end" {
         return t
     }
     if h == "link" {
-        return mk_link(norm_term(arg(t, 1)), norm_term(arg(t, 2)))
+        return mk_link(norm_term(s, arg(t, 1)), norm_term(s, arg(t, 2)))
     }
     if h == "clen" {
-        return norm_clen(arg(t, 1))
+        return norm_clen(s, arg(t, 1))
     }
     if h == "cappend" {
-        return norm_cappend(arg(t, 1), arg(t, 2))
+        return norm_cappend(s, arg(t, 1), arg(t, 2))
     }
     if h == "sorted" {
-        return norm_sorted(arg(t, 1))
+        return norm_sorted(s, arg(t, 1))
     }
     if h == "succ" {
-        return norm_succ(norm_term(arg(t, 1)))
+        return norm_succ(s, norm_term(s, arg(t, 1)))
     }
     if h == "cons" {
-        return mk_cons(norm_term(arg(t, 1)), norm_term(arg(t, 2)))
+        return mk_cons(norm_term(s, arg(t, 1)), norm_term(s, arg(t, 2)))
     }
     if h == "add" {
-        return norm_add(arg(t, 1), arg(t, 2))
+        return norm_add(s, arg(t, 1), arg(t, 2))
     }
     if h == "mul" {
-        return norm_mul(arg(t, 1), arg(t, 2))
+        return norm_mul(s, arg(t, 1), arg(t, 2))
     }
     if h == "len" {
-        return norm_len(arg(t, 1))
+        return norm_len(s, arg(t, 1))
     }
     if h == "append" {
-        return norm_append(arg(t, 1), arg(t, 2))
+        return norm_append(s, arg(t, 1), arg(t, 2))
     }
     if h == "reverse" {
-        return norm_reverse(arg(t, 1))
+        return norm_reverse(s, arg(t, 1))
     }
     if h == "sum" {
-        return norm_sum(arg(t, 1))
+        return norm_sum(s, arg(t, 1))
     }
     if h == "sum_pos" {
-        return norm_sum_pos(arg(t, 1))
+        return norm_sum_pos(s, arg(t, 1))
     }
     if h == "map_inc" {
-        return norm_map_inc(arg(t, 1))
+        return norm_map_inc(s, arg(t, 1))
     }
     if h == "map_inc2" {
-        return norm_map_inc2(arg(t, 1))
+        return norm_map_inc2(s, arg(t, 1))
     }
     if h == "sum_to" {
-        return norm_sum_to(arg(t, 1))
+        return norm_sum_to(s, arg(t, 1))
     }
     if h == "leq" {
-        return norm_leq(arg(t, 1), arg(t, 2))
+        return norm_leq(s, arg(t, 1), arg(t, 2))
     }
     if h == "min" {
-        return norm_min(arg(t, 1), arg(t, 2))
+        return norm_min(s, arg(t, 1), arg(t, 2))
     }
     if h == "sub" {
-        return norm_sub(arg(t, 1), arg(t, 2))
+        return norm_sub(s, arg(t, 1), arg(t, 2))
     }
     if h == "div" {
-        return norm_div(arg(t, 1), arg(t, 2))
+        return norm_div(s, arg(t, 1), arg(t, 2))
     }
     return t
 }
 
-fn norm_formula(f: Sexp) -> Sexp {
+fn norm_formula(s: Schema, f: Sexp) -> Sexp {
     if is_atom(f) {
         return f
     }
     let h = head(f)
     if h == "eq" {
-        return mk_eq(norm_term(arg(f, 1)), norm_term(arg(f, 2)))
+        return mk_eq(norm_term(s, arg(f, 1)), norm_term(s, arg(f, 2)))
     }
     if h == "and" {
-        return mk_and(norm_formula(arg(f, 1)), norm_formula(arg(f, 2)))
+        return mk_and(norm_formula(s, arg(f, 1)), norm_formula(s, arg(f, 2)))
     }
     if h == "imp" {
-        return mk_imp(norm_formula(arg(f, 1)), norm_formula(arg(f, 2)))
+        return mk_imp(norm_formula(s, arg(f, 1)), norm_formula(s, arg(f, 2)))
     }
     if h == "forall" || h == "exists" {
         let xs = as_list(f)
         if len(xs) != 4 {
             return f
         }
-        let body = norm_formula(xs[3])
+        let body = norm_formula(s, xs[3])
         if h == "forall" {
             return mk_forall(as_atom(xs[1]), as_atom(xs[2]), body)
         }
@@ -1493,8 +1955,8 @@ fn norm_formula(f: Sexp) -> Sexp {
     return f
 }
 
-fn formula_eq_norm(a: Sexp, b: Sexp) -> Bool {
-    return sexp_eq(norm_formula(a), norm_formula(b))
+fn formula_eq_norm(s: Schema, a: Sexp, b: Sexp) -> Bool {
+    return sexp_eq(norm_formula(s, a), norm_formula(s, b))
 }
 
 // ---- one-occurrence replacement for the substitution rule ----
@@ -1802,7 +2264,7 @@ fn require_no_witness(ctx: Ctx, hasWitness: Bool, rule: String) -> Bool {
 
 // ---- rules ----
 fn rule_reduce(ctx: Ctx, formula: Sexp, label: String) {
-    let nf = norm_formula(formula)
+    let nf = norm_formula(ctx.schema, formula)
     if head(nf) != "eq" || len(as_list(nf)) != 3 {
         fail(
             ctx,
@@ -1833,12 +2295,12 @@ fn rule_hyp(ctx: Ctx, formula: Sexp, uses: List<String>) {
     if len(fs) == 0 {
         return
     }
-    if !formula_eq_norm(formula, fs[0]) {
+    if !formula_eq_norm(ctx.schema, formula, fs[0]) {
         fail(
             ctx,
             "P004",
-            "hyp states `" + show_formula_norm(formula) + "` but the fact is `" +
-                show_formula_norm(fs[0]) +
+            "hyp states `" + show_formula_norm(ctx.schema, formula) + "` but the fact is `" +
+                show_formula_norm(ctx.schema, fs[0]) +
                 "`",
             "the same formula as the cited fact",
         )
@@ -1853,8 +2315,8 @@ fn rule_sym(ctx: Ctx, formula: Sexp, uses: List<String>) {
     if len(fs) == 0 {
         return
     }
-    let f = norm_formula(fs[0])
-    let c = norm_formula(formula)
+    let f = norm_formula(ctx.schema, fs[0])
+    let c = norm_formula(ctx.schema, formula)
     if head(f) != "eq" || head(c) != "eq" || len(as_list(f)) != 3 || len(as_list(c)) != 3 {
         fail(
             ctx,
@@ -1886,9 +2348,9 @@ fn rule_trans(ctx: Ctx, formula: Sexp, uses: List<String>) {
     if len(b) == 0 {
         return
     }
-    let f1 = norm_formula(a[0])
-    let f2 = norm_formula(b[0])
-    let c = norm_formula(formula)
+    let f1 = norm_formula(ctx.schema, a[0])
+    let f2 = norm_formula(ctx.schema, b[0])
+    let c = norm_formula(ctx.schema, formula)
     if head(f1) != "eq" || head(f2) != "eq" || head(c) != "eq" || len(as_list(f1)) != 3 ||
         len(as_list(f2)) != 3 ||
         len(as_list(c)) != 3 {
@@ -1936,7 +2398,7 @@ fn rule_subst(ctx: Ctx, formula: Sexp, uses: List<String>) {
     if len(b) == 0 {
         return
     }
-    let eqf = norm_formula(a[0])
+    let eqf = norm_formula(ctx.schema, a[0])
     if head(eqf) != "eq" || len(as_list(eqf)) != 3 {
         fail(
             ctx,
@@ -1946,8 +2408,8 @@ fn rule_subst(ctx: Ctx, formula: Sexp, uses: List<String>) {
         )
         return
     }
-    let target = norm_formula(b[0])
-    let concl = norm_formula(formula)
+    let target = norm_formula(ctx.schema, b[0])
+    let concl = norm_formula(ctx.schema, formula)
     let l = arg(eqf, 1)
     let r = arg(eqf, 2)
     if replace_once(target, l, r, concl) || replace_once(target, r, l, concl) {
@@ -1977,12 +2439,13 @@ fn rule_and_intro(ctx: Ctx, formula: Sexp, uses: List<String>) {
     if len(b) == 0 {
         return
     }
-    let c = norm_formula(formula)
+    let c = norm_formula(ctx.schema, formula)
     if head(c) != "and" || len(as_list(c)) != 3 {
         fail(ctx, "P004", "and_intro must conclude a conjunction", "A && B")
         return
     }
-    if !formula_eq_norm(arg(c, 1), a[0]) || !formula_eq_norm(arg(c, 2), b[0]) {
+    if !formula_eq_norm(ctx.schema, arg(c, 1), a[0]) ||
+        !formula_eq_norm(ctx.schema, arg(c, 2), b[0]) {
         fail(
             ctx,
             "P004",
@@ -2000,17 +2463,18 @@ fn rule_and_side(ctx: Ctx, formula: Sexp, uses: List<String>, side: Int, rule: S
     if len(a) == 0 {
         return
     }
-    let f = norm_formula(a[0])
+    let f = norm_formula(ctx.schema, a[0])
     if head(f) != "and" || len(as_list(f)) != 3 {
         fail(ctx, "P004", rule + " needs a conjunction fact, got `" + show_sexp(f) + "`", "A && B")
         return
     }
-    if !formula_eq_norm(formula, arg(f, side)) {
+    if !formula_eq_norm(ctx.schema, formula, arg(f, side)) {
         let which = if side == 1 { "left" } else { "right" }
         fail(
             ctx,
             "P004",
-            rule + " conclusion `" + show_formula_norm(formula) + "` is not the " + which +
+            rule + " conclusion `" + show_formula_norm(ctx.schema, formula) + "` is not the " +
+                which +
                 " side of `" +
                 show_sexp(f) +
                 "`",
@@ -2031,16 +2495,16 @@ fn rule_imp_elim(ctx: Ctx, formula: Sexp, uses: List<String>) {
     if len(b) == 0 {
         return
     }
-    let f1 = norm_formula(a[0])
-    let f2 = norm_formula(b[0])
-    let c = norm_formula(formula)
+    let f1 = norm_formula(ctx.schema, a[0])
+    let f2 = norm_formula(ctx.schema, b[0])
+    let c = norm_formula(ctx.schema, formula)
     if head(f1) == "imp" && len(as_list(f1)) == 3 {
-        if formula_eq_norm(arg(f1, 1), f2) && formula_eq_norm(arg(f1, 2), c) {
+        if formula_eq_norm(ctx.schema, arg(f1, 1), f2) && formula_eq_norm(ctx.schema, arg(f1, 2), c) {
             return
         }
     }
     if head(f2) == "imp" && len(as_list(f2)) == 3 {
-        if formula_eq_norm(arg(f2, 1), f1) && formula_eq_norm(arg(f2, 2), c) {
+        if formula_eq_norm(ctx.schema, arg(f2, 1), f1) && formula_eq_norm(ctx.schema, arg(f2, 2), c) {
             return
         }
     }
@@ -2069,7 +2533,7 @@ fn rule_forall_elim(ctx: Ctx, formula: Sexp, uses: List<String>, witness: Sexp, 
     if len(a) == 0 {
         return
     }
-    let f = norm_formula(a[0])
+    let f = norm_formula(ctx.schema, a[0])
     if head(f) != "forall" || len(as_list(f)) != 4 {
         fail(
             ctx,
@@ -2081,7 +2545,7 @@ fn rule_forall_elim(ctx: Ctx, formula: Sexp, uses: List<String>, witness: Sexp, 
     }
     let v = as_atom(arg(f, 1))
     let ty = as_atom(arg(f, 2))
-    let wt = ty_of(witness, ctx.vars)
+    let wt = ty_of(ctx.schema, witness, ctx.vars)
     if is_err(wt) {
         fail(ctx, "P003", "forall_elim witness is not well-typed: " + wt, "a term of type " + ty)
         return
@@ -2105,13 +2569,13 @@ fn rule_forall_elim(ctx: Ctx, formula: Sexp, uses: List<String>, witness: Sexp, 
         return
     }
     let expectf = subst_formula(arg(f, 3), v, witness)
-    if !formula_eq_norm(formula, expectf) {
+    if !formula_eq_norm(ctx.schema, formula, expectf) {
         fail(
             ctx,
             "P004",
-            "forall_elim conclusion `" + show_formula_norm(formula) +
+            "forall_elim conclusion `" + show_formula_norm(ctx.schema, formula) +
                 "` does not match the instantiated fact `" +
-                show_formula_norm(expectf) +
+                show_formula_norm(ctx.schema, expectf) +
                 "`",
             "the forall body with the witness substituted",
         )
@@ -2135,14 +2599,14 @@ fn rule_exists_intro(ctx: Ctx, formula: Sexp, uses: List<String>, witness: Sexp,
     if len(a) == 0 {
         return
     }
-    let c = norm_formula(formula)
+    let c = norm_formula(ctx.schema, formula)
     if head(c) != "exists" || len(as_list(c)) != 4 {
         fail(ctx, "P004", "exists_intro must conclude an existential formula", "exists x: T. P(x)")
         return
     }
     let v = as_atom(arg(c, 1))
     let ty = as_atom(arg(c, 2))
-    let wt = ty_of(witness, ctx.vars)
+    let wt = ty_of(ctx.schema, witness, ctx.vars)
     if is_err(wt) {
         fail(ctx, "P003", "exists_intro witness is not well-typed: " + wt, "a term of type " + ty)
         return
@@ -2166,13 +2630,13 @@ fn rule_exists_intro(ctx: Ctx, formula: Sexp, uses: List<String>, witness: Sexp,
         return
     }
     let expectf = subst_formula(arg(c, 3), v, witness)
-    if !formula_eq_norm(a[0], expectf) {
+    if !formula_eq_norm(ctx.schema, a[0], expectf) {
         fail(
             ctx,
             "P004",
-            "exists_intro needs the fact `" + show_formula_norm(expectf) +
+            "exists_intro needs the fact `" + show_formula_norm(ctx.schema, expectf) +
                 "` (the body with the witness), got `" +
-                show_formula_norm(a[0]) +
+                show_formula_norm(ctx.schema, a[0]) +
                 "`",
             "the existential body instantiated with the witness",
         )
@@ -2191,8 +2655,8 @@ fn rule_exists_elim(ctx: Ctx, formula: Sexp, uses: List<String>) {
     if len(b) == 0 {
         return
     }
-    let ex = norm_formula(a[0])
-    let st = norm_formula(b[0])
+    let ex = norm_formula(ctx.schema, a[0])
+    let st = norm_formula(ctx.schema, b[0])
     if head(ex) != "exists" || len(as_list(ex)) != 4 {
         fail(ctx, "P004", "exists_elim needs an existential as its first fact", "exists x: T. P(x)")
         return
@@ -2219,7 +2683,8 @@ fn rule_exists_elim(ctx: Ctx, formula: Sexp, uses: List<String>) {
         return
     }
     let imp = arg(st, 3)
-    if head(imp) != "imp" || len(as_list(imp)) != 3 || !formula_eq_norm(arg(imp, 1), body) {
+    if head(imp) != "imp" || len(as_list(imp)) != 3 ||
+        !formula_eq_norm(ctx.schema, arg(imp, 1), body) {
         fail(
             ctx,
             "P004",
@@ -2229,17 +2694,18 @@ fn rule_exists_elim(ctx: Ctx, formula: Sexp, uses: List<String>) {
         return
     }
     let concl = arg(imp, 2)
-    if !formula_eq_norm(formula, concl) {
+    if !formula_eq_norm(ctx.schema, formula, concl) {
         fail(
             ctx,
             "P004",
-            "exists_elim conclusion does not match the consequent `" + show_formula_norm(concl) +
+            "exists_elim conclusion does not match the consequent `" +
+                show_formula_norm(ctx.schema, concl) +
                 "`",
             "the C part of the forall fact",
         )
         return
     }
-    if occurs_formula(v, norm_formula(formula)) {
+    if occurs_formula(v, norm_formula(ctx.schema, formula)) {
         fail(
             ctx,
             "P004",
@@ -2269,7 +2735,7 @@ fn rule_induction(ctx: Ctx, formula: Sexp, uses: List<String>, rule: String) {
     if len(b) == 0 {
         return
     }
-    let goal = norm_formula(formula)
+    let goal = norm_formula(ctx.schema, formula)
     if head(goal) != "forall" || len(as_list(goal)) != 4 {
         fail(ctx, "P004", rule + " must prove a forall formula", "forall x: T. P(x)")
         return
@@ -2297,20 +2763,21 @@ fn rule_induction(ctx: Ctx, formula: Sexp, uses: List<String>, rule: String) {
     }
     // Base case.
     let baseWant = subst_formula(body, v, if rule == "nat_induction" { nat(0) } else { mk_nil() })
-    if !formula_eq_norm(a[0], baseWant) {
+    if !formula_eq_norm(ctx.schema, a[0], baseWant) {
         fail(
             ctx,
             "P005",
-            "base case does not match the induction goal: expected `" + show_formula_norm(baseWant) +
+            "base case does not match the induction goal: expected `" +
+                show_formula_norm(ctx.schema, baseWant) +
                 "`, got `" +
-                show_formula_norm(a[0]) +
+                show_formula_norm(ctx.schema, a[0]) +
                 "`",
-            "base fact proving " + show_formula_norm(baseWant),
+            "base fact proving " + show_formula_norm(ctx.schema, baseWant),
         )
         return
     }
     // Step case.
-    let st = norm_formula(b[0])
+    let st = norm_formula(ctx.schema, b[0])
     if rule == "nat_induction" {
         if head(st) != "forall" || len(as_list(st)) != 4 || as_atom(arg(st, 1)) != v ||
             as_atom(arg(st, 2)) != "Nat" {
@@ -2334,28 +2801,28 @@ fn rule_induction(ctx: Ctx, formula: Sexp, uses: List<String>, rule: String) {
             )
             return
         }
-        if !formula_eq_norm(arg(imp, 1), body) {
+        if !formula_eq_norm(ctx.schema, arg(imp, 1), body) {
             fail(
                 ctx,
                 "P006",
                 "nat_induction step hypothesis does not match the induction hypothesis: expected `" +
-                    show_formula_norm(body) +
+                    show_formula_norm(ctx.schema, body) +
                     "`, got `" +
-                    show_formula_norm(arg(imp, 1)) +
+                    show_formula_norm(ctx.schema, arg(imp, 1)) +
                     "`",
-                "the induction hypothesis " + show_formula_norm(body),
+                "the induction hypothesis " + show_formula_norm(ctx.schema, body),
             )
             return
         }
         let conclWant = subst_formula(body, v, mk_app("succ", atom(v)))
-        if !formula_eq_norm(arg(imp, 2), conclWant) {
+        if !formula_eq_norm(ctx.schema, arg(imp, 2), conclWant) {
             fail(
                 ctx,
                 "P006",
                 "nat_induction step conclusion does not match the successor case: expected `" +
-                    show_formula_norm(conclWant) +
+                    show_formula_norm(ctx.schema, conclWant) +
                     "`, got `" +
-                    show_formula_norm(arg(imp, 2)) +
+                    show_formula_norm(ctx.schema, arg(imp, 2)) +
                     "`",
                 "the goal with " + v + " replaced by succ(" + v + ")",
             )
@@ -2403,28 +2870,28 @@ fn rule_induction(ctx: Ctx, formula: Sexp, uses: List<String>, rule: String) {
         )
         return
     }
-    if !formula_eq_norm(arg(imp, 1), body) {
+    if !formula_eq_norm(ctx.schema, arg(imp, 1), body) {
         fail(
             ctx,
             "P006",
             "list_induction step hypothesis does not match the induction hypothesis: expected `" +
-                show_formula_norm(body) +
+                show_formula_norm(ctx.schema, body) +
                 "`, got `" +
-                show_formula_norm(arg(imp, 1)) +
+                show_formula_norm(ctx.schema, arg(imp, 1)) +
                 "`",
-            "the induction hypothesis " + show_formula_norm(body),
+            "the induction hypothesis " + show_formula_norm(ctx.schema, body),
         )
         return
     }
     let conclWant = subst_formula(body, v, mk_cons(atom(x), atom(v)))
-    if !formula_eq_norm(arg(imp, 2), conclWant) {
+    if !formula_eq_norm(ctx.schema, arg(imp, 2), conclWant) {
         fail(
             ctx,
             "P006",
             "list_induction step conclusion does not match the cons case: expected `" +
-                show_formula_norm(conclWant) +
+                show_formula_norm(ctx.schema, conclWant) +
                 "`, got `" +
-                show_formula_norm(arg(imp, 2)) +
+                show_formula_norm(ctx.schema, arg(imp, 2)) +
                 "`",
             "the goal with " + v + " replaced by cons(" + x + ", " + v + ")",
         )
@@ -2446,7 +2913,7 @@ fn check_int_step(
             ctx,
             "P006",
             rule + " " + label + " step fact must be `forall " + v + ": Int. P(" + v + ") -> P(" +
-                show_formula_norm(next) +
+                show_formula_norm(ctx.schema, next) +
                 ")`",
             "the " + label + " step quantified over the same variable " + v,
         )
@@ -2458,35 +2925,35 @@ fn check_int_step(
             ctx,
             "P006",
             rule + " " + label + " step fact must be an implication from the induction hypothesis",
-            "P(" + v + ") -> P(" + show_formula_norm(next) + ")",
+            "P(" + v + ") -> P(" + show_formula_norm(ctx.schema, next) + ")",
         )
         return
     }
-    if !formula_eq_norm(arg(imp, 1), body) {
+    if !formula_eq_norm(ctx.schema, arg(imp, 1), body) {
         fail(
             ctx,
             "P006",
             rule + " " + label +
                 " step hypothesis does not match the induction hypothesis: expected `" +
-                show_formula_norm(body) +
+                show_formula_norm(ctx.schema, body) +
                 "`, got `" +
-                show_formula_norm(arg(imp, 1)) +
+                show_formula_norm(ctx.schema, arg(imp, 1)) +
                 "`",
-            "the induction hypothesis " + show_formula_norm(body),
+            "the induction hypothesis " + show_formula_norm(ctx.schema, body),
         )
         return
     }
     let conclWant = subst_formula(body, v, next)
-    if !formula_eq_norm(arg(imp, 2), conclWant) {
+    if !formula_eq_norm(ctx.schema, arg(imp, 2), conclWant) {
         fail(
             ctx,
             "P006",
             rule + " " + label + " step conclusion does not match the next case: expected `" +
-                show_formula_norm(conclWant) +
+                show_formula_norm(ctx.schema, conclWant) +
                 "`, got `" +
-                show_formula_norm(arg(imp, 2)) +
+                show_formula_norm(ctx.schema, arg(imp, 2)) +
                 "`",
-            "the goal with " + v + " replaced by " + show_formula_norm(next),
+            "the goal with " + v + " replaced by " + show_formula_norm(ctx.schema, next),
         )
     }
 }
@@ -2515,7 +2982,7 @@ fn rule_int_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
     if len(c) == 0 {
         return
     }
-    let goal = norm_formula(formula)
+    let goal = norm_formula(ctx.schema, formula)
     if head(goal) != "forall" || len(as_list(goal)) != 4 {
         fail(ctx, "P004", "int_induction must prove a forall formula", "forall n: Int. P(n)")
         return
@@ -2533,27 +3000,27 @@ fn rule_int_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
         return
     }
     let baseWant = subst_formula(body, v, atom("0"))
-    if !formula_eq_norm(a[0], baseWant) {
+    if !formula_eq_norm(ctx.schema, a[0], baseWant) {
         fail(
             ctx,
             "P005",
             "int_induction base case does not match the goal: expected `" +
-                show_formula_norm(baseWant) +
+                show_formula_norm(ctx.schema, baseWant) +
                 "`, got `" +
-                show_formula_norm(a[0]) +
+                show_formula_norm(ctx.schema, a[0]) +
                 "`",
-            "base fact proving " + show_formula_norm(baseWant),
+            "base fact proving " + show_formula_norm(ctx.schema, baseWant),
         )
         return
     }
     let upTerm = mk_bin("iadd", atom(v), atom("1"))
     let downTerm = mk_bin("isub", atom(v), atom("1"))
     let before = len(err_code(ctx))
-    check_int_step(ctx, "int_induction", "up", norm_formula(b[0]), v, body, upTerm)
+    check_int_step(ctx, "int_induction", "up", norm_formula(ctx.schema, b[0]), v, body, upTerm)
     if len(err_code(ctx)) != before {
         return
     }
-    check_int_step(ctx, "int_induction", "down", norm_formula(c[0]), v, body, downTerm)
+    check_int_step(ctx, "int_induction", "down", norm_formula(ctx.schema, c[0]), v, body, downTerm)
 }
 
 fn rule_bool_cases(ctx: Ctx, formula: Sexp, uses: List<String>) {
@@ -2576,7 +3043,7 @@ fn rule_bool_cases(ctx: Ctx, formula: Sexp, uses: List<String>) {
     if len(b) == 0 {
         return
     }
-    let goal = norm_formula(formula)
+    let goal = norm_formula(ctx.schema, formula)
     if head(goal) != "forall" || len(as_list(goal)) != 4 {
         fail(ctx, "P004", "bool_cases must prove a forall formula", "forall b: Bool. P(b)")
         return
@@ -2593,28 +3060,30 @@ fn rule_bool_cases(ctx: Ctx, formula: Sexp, uses: List<String>) {
     }
     let body = arg(goal, 3)
     let wantT = subst_formula(body, v, mk_bool(true))
-    if !formula_eq_norm(a[0], wantT) {
+    if !formula_eq_norm(ctx.schema, a[0], wantT) {
         fail(
             ctx,
             "P005",
-            "bool_cases true case does not match the goal: expected `" + show_formula_norm(wantT) +
+            "bool_cases true case does not match the goal: expected `" +
+                show_formula_norm(ctx.schema, wantT) +
                 "`, got `" +
-                show_formula_norm(a[0]) +
+                show_formula_norm(ctx.schema, a[0]) +
                 "`",
-            "a fact proving " + show_formula_norm(wantT),
+            "a fact proving " + show_formula_norm(ctx.schema, wantT),
         )
         return
     }
     let wantF = subst_formula(body, v, mk_bool(false))
-    if !formula_eq_norm(b[0], wantF) {
+    if !formula_eq_norm(ctx.schema, b[0], wantF) {
         fail(
             ctx,
             "P006",
-            "bool_cases false case does not match the goal: expected `" + show_formula_norm(wantF) +
+            "bool_cases false case does not match the goal: expected `" +
+                show_formula_norm(ctx.schema, wantF) +
                 "`, got `" +
-                show_formula_norm(b[0]) +
+                show_formula_norm(ctx.schema, b[0]) +
                 "`",
-            "a fact proving " + show_formula_norm(wantF),
+            "a fact proving " + show_formula_norm(ctx.schema, wantF),
         )
         return
     }
@@ -2640,7 +3109,7 @@ fn rule_tree_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
     if len(b) == 0 {
         return
     }
-    let goal = norm_formula(formula)
+    let goal = norm_formula(ctx.schema, formula)
     if head(goal) != "forall" || len(as_list(goal)) != 4 {
         fail(ctx, "P004", "tree_induction must prove a forall formula", "forall t: Tree. P(t)")
         return
@@ -2658,20 +3127,20 @@ fn rule_tree_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
         return
     }
     let baseWant = subst_formula(body, v, mk_leaf())
-    if !formula_eq_norm(a[0], baseWant) {
+    if !formula_eq_norm(ctx.schema, a[0], baseWant) {
         fail(
             ctx,
             "P005",
             "tree_induction base case does not match the goal: expected `" +
-                show_formula_norm(baseWant) +
+                show_formula_norm(ctx.schema, baseWant) +
                 "`, got `" +
-                show_formula_norm(a[0]) +
+                show_formula_norm(ctx.schema, a[0]) +
                 "`",
-            "base fact proving " + show_formula_norm(baseWant),
+            "base fact proving " + show_formula_norm(ctx.schema, baseWant),
         )
         return
     }
-    let st = norm_formula(b[0])
+    let st = norm_formula(ctx.schema, b[0])
     if head(st) != "forall" || len(as_list(st)) != 4 || as_atom(arg(st, 2)) != "Nat" {
         fail(
             ctx,
@@ -2742,13 +3211,14 @@ fn rule_tree_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
         return
     }
     let ihL = subst_formula(body, v, atom(l))
-    if !formula_eq_norm(arg(imp1, 1), ihL) {
+    if !formula_eq_norm(ctx.schema, arg(imp1, 1), ihL) {
         fail(
             ctx,
             "P006",
-            "tree_induction left hypothesis does not match: expected `" + show_formula_norm(ihL) +
+            "tree_induction left hypothesis does not match: expected `" +
+                show_formula_norm(ctx.schema, ihL) +
                 "`, got `" +
-                show_formula_norm(arg(imp1, 1)) +
+                show_formula_norm(ctx.schema, arg(imp1, 1)) +
                 "`",
             "the induction hypothesis for the left subtree",
         )
@@ -2765,31 +3235,190 @@ fn rule_tree_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
         return
     }
     let ihR = subst_formula(body, v, atom(r))
-    if !formula_eq_norm(arg(imp2, 1), ihR) {
+    if !formula_eq_norm(ctx.schema, arg(imp2, 1), ihR) {
         fail(
             ctx,
             "P006",
-            "tree_induction right hypothesis does not match: expected `" + show_formula_norm(ihR) +
+            "tree_induction right hypothesis does not match: expected `" +
+                show_formula_norm(ctx.schema, ihR) +
                 "`, got `" +
-                show_formula_norm(arg(imp2, 1)) +
+                show_formula_norm(ctx.schema, arg(imp2, 1)) +
                 "`",
             "the induction hypothesis for the right subtree",
         )
         return
     }
     let conclWant = subst_formula(body, v, mk_node(atom(n), atom(l), atom(r)))
-    if !formula_eq_norm(arg(imp2, 2), conclWant) {
+    if !formula_eq_norm(ctx.schema, arg(imp2, 2), conclWant) {
         fail(
             ctx,
             "P006",
             "tree_induction step conclusion does not match the node case: expected `" +
-                show_formula_norm(conclWant) +
+                show_formula_norm(ctx.schema, conclWant) +
                 "`, got `" +
-                show_formula_norm(arg(imp2, 2)) +
+                show_formula_norm(ctx.schema, arg(imp2, 2)) +
                 "`",
             "the goal with " + v + " replaced by node(" + n + ", " + l + ", " + r + ")",
         )
         return
+    }
+}
+
+// v0.88: generic induction over the certificate's bounded user enum schema.
+// Each variant needs one fact. For a variant with fields f0: T0 ... fn: Tn,
+// the fact binds every field in order, then assumes the induction hypothesis
+// for every recursive field in order, then proves P(ctor(f0, ..., fn)).
+fn rule_enum_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
+    let sch = ctx.schema
+    if sch.name == "" || len(sch.variants) == 0 {
+        fail(
+            ctx,
+            "P004",
+            "enum_induction needs a user enum schema in this proof file",
+            "declare an enum with model functions next to the proof",
+        )
+        return
+    }
+    if len(uses) != len(sch.variants) {
+        fail(
+            ctx,
+            "P005",
+            "enum_induction needs one fact per " + sch.name + " variant (" +
+                from_int(len(sch.variants)) +
+                "), got " +
+                from_int(len(uses)),
+            "using one fact per variant in declaration order",
+        )
+        return
+    }
+    let goal = norm_formula(ctx.schema, formula)
+    if head(goal) != "forall" || len(as_list(goal)) != 4 {
+        fail(
+            ctx,
+            "P004",
+            "enum_induction must prove a forall formula",
+            "forall x: " + sch.name + ". P(x)",
+        )
+        return
+    }
+    let v = as_atom(arg(goal, 1))
+    let ty = as_atom(arg(goal, 2))
+    let body = arg(goal, 3)
+    if ty != sch.name {
+        fail(
+            ctx,
+            "P004",
+            "enum_induction needs a forall over " + sch.name + ", found " + ty,
+            "forall x: " + sch.name + ". P(x)",
+        )
+        return
+    }
+    var vi = 0
+    while vi < len(sch.variants) {
+        let variant = sch.variants[vi]
+        let a = use_formula(ctx, uses, vi)
+        if len(a) == 0 {
+            return
+        }
+        var cur: Sexp = norm_formula(ctx.schema, a[0])
+        let fieldVars: List<String> = []
+        var fi = 0
+        while fi < len(variant.fields) {
+            let wantTy = variant.fields[fi]
+            if head(cur) != "forall" || len(as_list(cur)) != 4 {
+                fail(
+                    ctx,
+                    "P006",
+                    "enum_induction " + variant.name + " fact must bind field " + from_int(fi) +
+                        " of type " +
+                        wantTy,
+                    "bind every " + variant.name + " field in declaration order",
+                )
+                return
+            }
+            let fv = as_atom(arg(cur, 1))
+            let ft = as_atom(arg(cur, 2))
+            if ft != wantTy {
+                fail(
+                    ctx,
+                    "P006",
+                    "enum_induction " + variant.name + " field " + from_int(fi) + " must have type " +
+                        wantTy +
+                        ", found " +
+                        ft,
+                    "use the field type in the enum declaration",
+                )
+                return
+            }
+            if fv == v || has_string(fieldVars, fv) {
+                fail(
+                    ctx,
+                    "P006",
+                    "enum_induction " + variant.name + " field names must be fresh and distinct",
+                    "use a new name for each field",
+                )
+                return
+            }
+            push(fieldVars, fv)
+            cur = arg(cur, 3)
+            fi = fi + 1
+        }
+        let ctorArgs: List<Sexp> = [atom(variant.term)]
+        fi = 0
+        while fi < len(fieldVars) {
+            push(ctorArgs, atom(fieldVars[fi]))
+            fi = fi + 1
+        }
+        let ctorTerm = lst(ctorArgs)
+        // Consume one implication per recursive field, in declaration order.
+        fi = 0
+        while fi < len(variant.fields) {
+            if variant.fields[fi] == sch.name {
+                if head(cur) != "imp" || len(as_list(cur)) != 3 {
+                    fail(
+                        ctx,
+                        "P006",
+                        "enum_induction " + variant.name +
+                            " fact must assume the hypothesis for recursive field " +
+                            from_int(fi),
+                        "P(" + fieldVars[fi] + ") -> ... -> P(" + variant.term + "(...))",
+                    )
+                    return
+                }
+                let wantIh = subst_formula(body, v, atom(fieldVars[fi]))
+                if !formula_eq_norm(ctx.schema, arg(cur, 1), wantIh) {
+                    fail(
+                        ctx,
+                        "P006",
+                        "enum_induction " + variant.name + " hypothesis does not match: expected `" +
+                            show_formula_norm(ctx.schema, wantIh) +
+                            "`, got `" +
+                            show_formula_norm(ctx.schema, arg(cur, 1)) +
+                            "`",
+                        "the goal with " + v + " replaced by the recursive field",
+                    )
+                    return
+                }
+                cur = arg(cur, 2)
+            }
+            fi = fi + 1
+        }
+        let wantConcl = subst_formula(body, v, ctorTerm)
+        if !formula_eq_norm(ctx.schema, cur, wantConcl) {
+            fail(
+                ctx,
+                "P006",
+                "enum_induction " + variant.name +
+                    " fact does not prove the constructor case: expected `" +
+                    show_formula_norm(ctx.schema, wantConcl) +
+                    "`, got `" +
+                    show_formula_norm(ctx.schema, cur) +
+                    "`",
+                "the goal with " + v + " replaced by " + variant.term + "(...)",
+            )
+            return
+        }
+        vi = vi + 1
     }
 }
 
@@ -2813,7 +3442,7 @@ fn rule_chain_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
     if len(b) == 0 {
         return
     }
-    let goal = norm_formula(formula)
+    let goal = norm_formula(ctx.schema, formula)
     if head(goal) != "forall" || len(as_list(goal)) != 4 {
         fail(ctx, "P004", "chain_induction must prove a forall formula", "forall c: Chain. P(c)")
         return
@@ -2831,20 +3460,20 @@ fn rule_chain_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
         return
     }
     let baseWant = subst_formula(body, v, mk_end())
-    if !formula_eq_norm(a[0], baseWant) {
+    if !formula_eq_norm(ctx.schema, a[0], baseWant) {
         fail(
             ctx,
             "P005",
             "chain_induction base case does not match the goal: expected `" +
-                show_formula_norm(baseWant) +
+                show_formula_norm(ctx.schema, baseWant) +
                 "`, got `" +
-                show_formula_norm(a[0]) +
+                show_formula_norm(ctx.schema, a[0]) +
                 "`",
-            "base fact proving " + show_formula_norm(baseWant),
+            "base fact proving " + show_formula_norm(ctx.schema, baseWant),
         )
         return
     }
-    let st = norm_formula(b[0])
+    let st = norm_formula(ctx.schema, b[0])
     if head(st) != "forall" || len(as_list(st)) != 4 || as_atom(arg(st, 2)) != "Nat" {
         fail(
             ctx,
@@ -2895,27 +3524,28 @@ fn rule_chain_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
         return
     }
     let ih = subst_formula(body, v, atom(c))
-    if !formula_eq_norm(arg(imp, 1), ih) {
+    if !formula_eq_norm(ctx.schema, arg(imp, 1), ih) {
         fail(
             ctx,
             "P006",
-            "chain_induction hypothesis does not match: expected `" + show_formula_norm(ih) +
+            "chain_induction hypothesis does not match: expected `" +
+                show_formula_norm(ctx.schema, ih) +
                 "`, got `" +
-                show_formula_norm(arg(imp, 1)) +
+                show_formula_norm(ctx.schema, arg(imp, 1)) +
                 "`",
             "the induction hypothesis for the rest of the chain",
         )
         return
     }
     let conclWant = subst_formula(body, v, mk_link(atom(n), atom(c)))
-    if !formula_eq_norm(arg(imp, 2), conclWant) {
+    if !formula_eq_norm(ctx.schema, arg(imp, 2), conclWant) {
         fail(
             ctx,
             "P006",
             "chain_induction step conclusion does not match the link case: expected `" +
-                show_formula_norm(conclWant) +
+                show_formula_norm(ctx.schema, conclWant) +
                 "`, got `" +
-                show_formula_norm(arg(imp, 2)) +
+                show_formula_norm(ctx.schema, arg(imp, 2)) +
                 "`",
             "the goal with " + v + " replaced by link(" + n + ", " + c + ")",
         )
@@ -2925,7 +3555,7 @@ fn rule_chain_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
 
 // ---- block and step handling ----
 fn handle_given(ctx: Ctx, info: BlockInfo, name: String, ty: String) {
-    if !proof_type_ok(ty) {
+    if !proof_type_ok(ctx.schema, ty) {
         fail(
             ctx,
             "P003",
@@ -2944,7 +3574,7 @@ fn handle_given(ctx: Ctx, info: BlockInfo, name: String, ty: String) {
 }
 
 fn handle_assume(ctx: Ctx, info: BlockInfo, name: String, formula: Sexp) {
-    let terr = check_formula(formula, ctx.vars)
+    let terr = check_formula(ctx.schema, formula, ctx.vars)
     if is_err(terr) {
         fail(
             ctx,
@@ -2996,7 +3626,7 @@ fn check_intro(ctx: Ctx, stepName: String, formula: Sexp, block: List<Event>) {
             trim_vars(ctx, baseVars)
             trim_facts(ctx, baseFacts)
             set_step(ctx, outerName)
-            let derr = check_formula(derived, ctx.vars)
+            let derr = check_formula(ctx.schema, derived, ctx.vars)
             if is_err(derr) {
                 fail(
                     ctx,
@@ -3004,13 +3634,13 @@ fn check_intro(ctx: Ctx, stepName: String, formula: Sexp, block: List<Event>) {
                     "derived block formula is not well-typed: " + derr,
                     "a well-typed block formula",
                 )
-            } else if !formula_eq_norm(derived, formula) {
+            } else if !formula_eq_norm(ctx.schema, derived, formula) {
                 fail(
                     ctx,
                     "P004",
-                    "intro block proves `" + show_formula_norm(derived) +
+                    "intro block proves `" + show_formula_norm(ctx.schema, derived) +
                         "`, which does not match the stated formula `" +
-                        show_formula_norm(formula) +
+                        show_formula_norm(ctx.schema, formula) +
                         "`",
                     "the block formula built from its given variables and assumptions",
                 )
@@ -3162,6 +3792,10 @@ fn check_rule(
         rule_chain_induction(ctx, formula, uses)
         return
     }
+    if rule == "enum_induction" {
+        rule_enum_induction(ctx, formula, uses)
+        return
+    }
     fail(
         ctx,
         "P004",
@@ -3183,7 +3817,7 @@ fn handle_step(
     hasBlock: Bool,
 ) {
     set_step(ctx, name)
-    let terr = check_formula(formula, ctx.vars)
+    let terr = check_formula(ctx.schema, formula, ctx.vars)
     if is_err(terr) {
         fail(ctx, "P003", "step formula is not well-typed: " + terr, "a well-typed formula")
         return
@@ -3241,7 +3875,7 @@ fn check_proof(ctx: Ctx, name: String, about: String, goal: Sexp, events: List<E
     set0_int(ctx.counts, 0)
     let baseFacts = len(ctx.facts)
     let baseVars = len(ctx.vars)
-    let terr = check_formula(goal, ctx.vars)
+    let terr = check_formula(ctx.schema, goal, ctx.vars)
     if is_err(terr) {
         fail(
             ctx,
@@ -3265,18 +3899,18 @@ fn check_proof(ctx: Ctx, name: String, about: String, goal: Sexp, events: List<E
                 "proof `" + name + "` has no steps",
                 "add a final step that proves the theorem goal",
             )
-        } else if !formula_eq_norm(info.last[0], goal) {
+        } else if !formula_eq_norm(ctx.schema, info.last[0], goal) {
             if len(info.lastStep) > 0 {
                 set_step(ctx, info.lastStep[0])
             }
             fail(
                 ctx,
                 "P004",
-                "the final step proves `" + show_formula_norm(info.last[0]) +
+                "the final step proves `" + show_formula_norm(ctx.schema, info.last[0]) +
                     "`, which does not match the theorem goal `" +
-                    show_formula_norm(goal) +
+                    show_formula_norm(ctx.schema, goal) +
                     "`",
-                "a final step whose formula is " + show_formula_norm(goal),
+                "a final step whose formula is " + show_formula_norm(ctx.schema, goal),
             )
         }
     }
@@ -3326,6 +3960,66 @@ fn result_from_ctx(ctx: Ctx) -> String {
     return json::serialize(r5)
 }
 
+fn schema_variants_from_json(v: json::Json) -> List<SchemaVariant> {
+    let out: List<SchemaVariant> = []
+    let items = json_array_items(v)
+    var i = 0
+    while i < len(items) {
+        let it = items[i]
+        push(
+            out,
+            SchemaVariant {
+                name: jstr(it, "name"),
+                term: jstr(it, "term"),
+                fields: jstr_list(json::get(it, "fields")),
+            },
+        )
+        i = i + 1
+    }
+    return out
+}
+
+fn schema_fns_from_json(v: json::Json) -> List<SchemaFn> {
+    let out: List<SchemaFn> = []
+    let items = json_array_items(v)
+    var i = 0
+    while i < len(items) {
+        let it = items[i]
+        let bodies: List<Sexp> = []
+        let bodyItems = json_array_items(json::get(it, "eqBody"))
+        var bi = 0
+        while bi < len(bodyItems) {
+            push(bodies, sexp_from_json(bodyItems[bi]))
+            bi = bi + 1
+        }
+        push(
+            out,
+            SchemaFn {
+                name: jstr(it, "name"),
+                ret: jstr(it, "ret"),
+                params: jstr_list(json::get(it, "params")),
+                eqCtor: jstr_list(json::get(it, "eqCtor")),
+                eqBody: bodies,
+            },
+        )
+        i = i + 1
+    }
+    return out
+}
+
+fn schema_from_json(root: json::Json) -> Schema {
+    let s = empty_schema()
+    if jnull(root, "schema") {
+        return s
+    }
+    let obj = json::get(root, "schema")
+    return Schema {
+        name: jstr(obj, "name"),
+        variants: schema_variants_from_json(json::get(obj, "variants")),
+        fns: schema_fns_from_json(json::get(obj, "fns")),
+    }
+}
+
 fn check_parsed(root: json::Json) -> String {
     let declaredItems = json_array_items(json::get(root, "declared"))
     let declared: List<String> = []
@@ -3337,6 +4031,7 @@ fn check_parsed(root: json::Json) -> String {
     let ctx = Ctx {
         facts: [],
         vars: [],
+        schema: schema_from_json(root),
         declared: declared,
         results: [],
         slots: ["", "", "", "", "", ""],

@@ -1833,7 +1833,7 @@ ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " 
 
 // Site frontage is v0.87.0; compiler and docs release is v0.87.0.
 ok(SITE_RELEASE === "0.87.0", "scripts/check_site.mjs", "site release constant is not 0.87.0");
-ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.87.0", "compiler/package.json", "compiler version must be 0.87.0 for this release");for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
+ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.88.0", "compiler/package.json", "compiler version must be 0.88.0 for this release");for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
   ok(text.includes("v0.78.1") || text.includes("0.78.1"), rel, "release notes, spec or docs do not mention site release 0.78.1");
   ok(text.includes("v0.78.2") || text.includes("0.78.2"), rel, "release notes, spec or docs do not mention site release 0.78.2");
@@ -1866,7 +1866,7 @@ ok(fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("45-immersive.md
 ok(fs.readFileSync("README.md", "utf8").includes("45-immersive.md"), "README.md", "README spec list does not link 45-immersive.md");
 const readmeText = fs.readFileSync("README.md", "utf8");
 const readmeFlat = readmeText.replace(/^\s*>\s?/gm, "").replace(/\s+/g, " ");
-ok(/Status: early development[^\n]*v0\.87\.0/.test(readmeText) && readmeText.includes("27 December 2026"), "README.md", "README status header does not name v0.87.0 and its release date");
+ok(/Status: early development[^\n]*v0\.88\.0/.test(readmeText) && readmeText.includes("27 December 2026"), "README.md", "README status header does not name v0.88.0 and its release date");
 ok(!readmeText.includes("v0.71.0"), "README.md", "README still carries the stale v0.71.0 status");
 ok(readmeText.includes("https://github.com/opencodepers/velith/releases") && readmeText.includes("[CHANGELOG](CHANGELOG.md)"), "README.md", "README header does not link releases and CHANGELOG");
 ok(readmeText.includes("examples/treefold.vel") && readmeText.includes("tree size 4 fold 10 mirrored fold 10"), "README.md", "README does not show the runnable recursive enum example and its real output");

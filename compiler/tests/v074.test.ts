@@ -70,14 +70,14 @@ test("v0.82.0 running fixed-point proofs are checked and the old proofs stay gre
     join(root, "demos/mathx.vel"),
     join(root, "examples/animproof.vel"),
   ]);
-  assert.equal(all.theorems.length, 51);
-  assert.equal(all.totalSteps, 397);
+  assert.equal(all.theorems.length, 53);
+  assert.equal(all.totalSteps, 421);
   const old = provePaths([
     join(root, "stdlib/mathproof.vel"),
     join(root, "demos/mathx.vel"),
   ]);
-  assert.equal(old.theorems.length, 20);
-  assert.equal(old.totalSteps, 183);
+  assert.equal(old.theorems.length, 22);
+  assert.equal(old.totalSteps, 207);
 
   const human = runProve(["../stdlib/animproof.vel"]);
   assert.equal(human.status, 0, human.stderr);
@@ -215,7 +215,7 @@ test("v0.82.0 motion fix, tide demo, proof data, docs and release wiring are pre
   );
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.87.0"',
+    'version: "0.88.0"',
     "async function fpsGuard",
     "real rAF average holds at least 50 fps",
     "avgMs <= 20.0",
@@ -281,8 +281,8 @@ test("v0.82.0 motion fix, tide demo, proof data, docs and release wiring are pre
   const data = JSON.parse(
     proofText.slice(start + "window.VELITH_PROOF_DATA = ".length, end),
   );
-  assert.equal(data.totals.theorems, 51);
-  assert.equal(data.totals.steps, 397);
+  assert.equal(data.totals.theorems, 53);
+  assert.equal(data.totals.steps, 421);
   assert.equal(data.animation.theorems, 31);
   assert.equal(data.animation.steps, 214);
   const fixedPromise = data.promises.find(
@@ -345,8 +345,8 @@ test("v0.82.0 motion fix, tide demo, proof data, docs and release wiring are pre
   // Built data entry for tide, index and spec wiring.
   const built = read("docs/built-data.js");
   assert.ok(
-    (built.includes('"version": "0.87.0"') ||
-      built.includes('"version":"0.87.0"')) &&
+    (built.includes('"version": "0.88.0"') ||
+      built.includes('"version":"0.88.0"')) &&
       built.includes('"entryCount": 34'),
     "built data is 0.84.0 with 34 entries",
   );
@@ -394,7 +394,7 @@ test("v0.82.0 motion fix, tide demo, proof data, docs and release wiring are pre
   for (const page of ["README.md", "PROGRESS.md", "TASKS.md"]) {
     assert.ok(read(page).includes("v0.84.0"), page + " mentions v0.84.0");
   }
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.87.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.87.0"'));
-  assert.ok(read("scripts/check_site.mjs").includes('version === "0.87.0"'));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.88.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.88.0"'));
+  assert.ok(read("scripts/check_site.mjs").includes('version === "0.88.0"'));
 });

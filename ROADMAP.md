@@ -36,14 +36,6 @@ phases.
 - A release is made only when CI passes.
 - Unfinished features are marked experimental in the release notes.
 
-Recent release: **v0.87.0 (27 December 2026)** adds the sound `Chain` subset
-of enum induction (`chain_induction` and a compiled-source P013 bridge; general
-enum induction is still open), five more checked Int laws, `std::text`
-`starts_with`/`ends_with`/`replace_all`, the named `E0338` match-guard
-diagnostic (identical C and Wasm message and help) and `velith repl [--wasm]`.
-Earlier v0.86.0 added six checked Int multiplication laws, `pub` fields and
-methods (`E0336`/`E0337`) and `std::text`/`std::time` helpers. Spec chapter 49.
-Next: a debugger, general enum induction (needs schema-driven constructors and
-model equations in the kernel) and more standard library.
+Recent release: **v0.88.0 (27 December 2026)** adds a bounded user enum schema (`enum_induction`, `PList` in `stdlib/wideproof.vel`, `wide_plist_len_append`; general enum induction stays open with exact limits in spec 50), Int division/remainder/ordering laws with `P004` false-claim evidence, `sum_append`/`sum_reverse` list lemmas, the `E0339` same-scope shadow diagnostic and persistent REPL history with `:save`/`:load`. Earlier: **v0.87.0 (27 December 2026)** added the fixed `Chain` proof type with `chain_induction`, five Int laws, `std::text` helpers, `E0338` and the line-based `velith repl`.
 
 See [CHANGELOG.md](CHANGELOG.md) for released changes.

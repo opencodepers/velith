@@ -762,3 +762,14 @@ HTTP/3, no SSE, no origin check, single-threaded poll loop with the shared
 subprotocol only; self-signed certificates are local only. Honest gaps: CI
 push blocked by token workflow scope; Windows/macOS builds not run; the
 badssl.com alert-40 caveat from v0.41 remains.
+
+
+## v0.88 `std::mathproof` list-sum lemmas
+
+`stdlib/mathproof.vel` adds two checked lemmas: `sum_append`
+(`sum(append(xs, ys)) == add(sum(xs), sum(ys))`, 13 steps) and `sum_reverse`
+(`sum(reverse(xs)) == sum(xs)`, 11 steps). They cover empty lists through the
+base cases and hold in the Nat/`List<Nat>` model only. Limits: negative `Int`
+sums, machine overflow, `List<Int>` ordering, sorting algorithms and size caps
+are not covered. The file now checks 20 theorems / 194 steps (268 explanation
+claims). See spec chapter 50.

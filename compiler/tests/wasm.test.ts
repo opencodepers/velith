@@ -177,9 +177,9 @@ fn main() { print(fib(15)); print(6.0 * 0.25) }`;
 
 test("wasm: variable shadowing", () => {
   const r = runVelithWasm(`fn main() {
-  let x = 1
+  var x = 1
   print(x)
-  let x = x + 10
+  x = x + 10
   print(x)
   if true {
     let x = 100

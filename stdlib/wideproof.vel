@@ -458,3 +458,133 @@ proof wide_chain_len_append about cappend {
     }
     step main: forall a: Chain. forall b: Chain. clen(cappend(a, b)) == add(clen(a), clen(b)) by chain_induction using base, step
 }
+
+// Int division and remainder laws (v0.88). The kernel Int division truncates
+// toward zero, matching checked runtime `/` and `%`. ipos(succ(n)) is a
+// syntactically positive Int divisor; ineg(ipos(succ(n))) is a negative one.
+// Division and remainder recombine to the dividend for a positive divisor.
+proof wide_int_div_rem_pos about wide_imul {
+    theorem forall n: Nat. forall a: Int. iadd(imul(idiv(a, ipos(succ(n))), ipos(succ(n))), irem(a, ipos(succ(n)))) == a
+    step main: forall n: Nat. forall a: Int. iadd(imul(idiv(a, ipos(succ(n))), ipos(succ(n))), irem(a, ipos(succ(n)))) == a by intro {
+        given n: Nat
+        given a: Int
+        step body: iadd(imul(idiv(a, ipos(succ(n))), ipos(succ(n))), irem(a, ipos(succ(n)))) == a by reduce
+    }
+}
+
+// Division and remainder recombine to the dividend for a negative divisor.
+proof wide_int_div_rem_neg about wide_imul {
+    theorem forall n: Nat. forall a: Int. iadd(imul(idiv(a, ineg(ipos(succ(n)))), ineg(ipos(succ(n)))), irem(a, ineg(ipos(succ(n))))) == a
+    step main: forall n: Nat. forall a: Int. iadd(imul(idiv(a, ineg(ipos(succ(n)))), ineg(ipos(succ(n)))), irem(a, ineg(ipos(succ(n))))) == a by intro {
+        given n: Nat
+        given a: Int
+        step body: iadd(imul(idiv(a, ineg(ipos(succ(n)))), ineg(ipos(succ(n)))), irem(a, ineg(ipos(succ(n))))) == a by reduce
+    }
+}
+
+// Int division truncates toward zero on a negative dividend: -7 / 2 = -3.
+proof wide_int_div_toward_zero about wide_imul {
+    theorem idiv(-7, 2) == -3
+    step main: idiv(-7, 2) == -3 by reduce
+}
+
+// The remainder takes the dividend sign under truncation: -7 % 2 = -1.
+proof wide_int_rem_sign_dividend about wide_imul {
+    theorem irem(-7, 2) == -1
+    step main: irem(-7, 2) == -1 by reduce
+}
+
+// Truncation with a negative divisor: 7 / -2 = -3.
+proof wide_int_div_neg_divisor about wide_imul {
+    theorem idiv(7, -2) == -3
+    step main: idiv(7, -2) == -3 by reduce
+}
+
+// Remainder sign follows the dividend: 7 % -2 = 1.
+proof wide_int_rem_neg_divisor about wide_imul {
+    theorem irem(7, -2) == 1
+    step main: irem(7, -2) == 1 by reduce
+}
+
+// The truncating remainder magnitude bound: -d <= rem(a, d) <= d.
+proof wide_int_rem_bounds_pos about wide_imul {
+    theorem forall n: Nat. forall a: Int. andb(ileq(irem(a, ipos(succ(n))), ipos(succ(n))), ileq(ineg(ipos(succ(n))), irem(a, ipos(succ(n))))) == true
+    step main: forall n: Nat. forall a: Int. andb(ileq(irem(a, ipos(succ(n))), ipos(succ(n))), ileq(ineg(ipos(succ(n))), irem(a, ipos(succ(n))))) == true by intro {
+        given n: Nat
+        given a: Int
+        step body: andb(ileq(irem(a, ipos(succ(n))), ipos(succ(n))), ileq(ineg(ipos(succ(n))), irem(a, ipos(succ(n))))) == true by reduce
+    }
+}
+
+// Adding the same value preserves Int ordering.
+proof wide_int_leq_add_right about wide_iadd {
+    theorem forall a: Int. forall b: Int. forall c: Int. ileq(a, b) == true -> ileq(iadd(a, c), iadd(b, c)) == true
+    step main: forall a: Int. forall b: Int. forall c: Int. ileq(a, b) == true -> ileq(iadd(a, c), iadd(b, c)) == true by intro {
+        given a: Int
+        given b: Int
+        given c: Int
+        assume h: ileq(a, b) == true
+        step body: ileq(iadd(a, c), iadd(b, c)) == true by hyp using h
+    }
+}
+
+// Adding the same value cancels on both sides of Int ordering.
+proof wide_int_leq_add_cancel about wide_iadd {
+    theorem forall a: Int. forall b: Int. forall c: Int. ileq(iadd(a, c), iadd(b, c)) == ileq(a, b)
+    step main: forall a: Int. forall b: Int. forall c: Int. ileq(iadd(a, c), iadd(b, c)) == ileq(a, b) by intro {
+        given a: Int
+        given b: Int
+        given c: Int
+        step body: ileq(iadd(a, c), iadd(b, c)) == ileq(a, b) by reduce
+    }
+}
+
+// A user-declared enum proving list-like induction through the v0.88 bounded
+// enum schema: PList has an Int label and one recursive tail.
+enum PList {
+    PNil,
+    PCons(Int, PList),
+}
+
+// Number of PList cells (model function checked through the enum schema).
+fn plen(xs: PList) -> Int {
+    return match xs {
+        PList::PNil => 0,
+        PList::PCons(_, rest) => 1 + plen(rest),
+    }
+}
+
+// Append two PList values (model function checked through the enum schema).
+fn pappend(a: PList, b: PList) -> PList {
+    return match a {
+        PList::PNil => b,
+        PList::PCons(v, rest) => PList::PCons(v, pappend(rest, b)),
+    }
+}
+
+// User-enum induction: plen of an appended PList is the sum of the lengths.
+proof wide_plist_len_append about pappend {
+    theorem forall a: PList. forall b: PList. plen(pappend(a, b)) == iadd(plen(a), plen(b))
+    step base: forall b: PList. plen(pappend(pnil(), b)) == iadd(plen(pnil()), plen(b)) by intro {
+        given b: PList
+        step body: plen(pappend(pnil(), b)) == iadd(plen(pnil()), plen(b)) by reduce
+    }
+    step step: forall v: Int. forall c: PList. (forall b: PList. plen(pappend(c, b)) == iadd(plen(c), plen(b))) -> (forall b: PList. plen(pappend(pcons(v, c), b)) == iadd(plen(pcons(v, c)), plen(b))) by intro {
+        given v: Int
+        given c: PList
+        assume ih: forall b: PList. plen(pappend(c, b)) == iadd(plen(c), plen(b))
+        step inner: forall b: PList. plen(pappend(pcons(v, c), b)) == iadd(plen(pcons(v, c)), plen(b)) by intro {
+            given b: PList
+            step h: plen(pappend(c, b)) == iadd(plen(c), plen(b)) by forall_elim using ih with b
+            step marker: iadd(iadd(plen(c), plen(b)), 1) == iadd(iadd(plen(c), plen(b)), 1) by refl
+            step body: plen(pappend(pcons(v, c), b)) == iadd(plen(pcons(v, c)), plen(b)) by subst using h, marker
+        }
+    }
+    step main: forall a: PList. forall b: PList. plen(pappend(a, b)) == iadd(plen(a), plen(b)) by enum_induction using base, step
+}
+
+// Concrete PList reduction through the schema.
+proof wide_plist_len_two about plen {
+    theorem plen(pcons(7, pcons(8, pnil()))) == 2
+    step main: plen(pcons(7, pcons(8, pnil()))) == 2 by reduce
+}

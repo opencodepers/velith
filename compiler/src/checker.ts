@@ -1003,6 +1003,17 @@ class Checker {
           }
         }
         if (pattern.kind === "name") {
+          const sameScope = this.scopes[this.scopes.length - 1]!;
+          const existing = sameScope.get(pattern.name.name);
+          if (existing && !existing.mutable) {
+            throw err(
+              "E0339",
+              `let binding \`${pattern.name.name}\` shadows an immutable binding \`${pattern.name.name}\` in the same scope`,
+              pattern.name.pos,
+              pattern.name.name.length,
+              `use a new name, for example \`${pattern.name.name}2\`, or declare \`var ${pattern.name.name}\` and assign to it`,
+            );
+          }
           this.bind(pattern.name.name, {
             type,
             mutable: s.kind === "var",

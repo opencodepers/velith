@@ -448,3 +448,52 @@ proof mul_distrib about mul {
     }
     step main: forall d1: Nat. forall d2: Nat. forall d3: Nat. mul(d1, add(d2, d3)) == add(mul(d1, d2), mul(d1, d3)) by nat_induction using base, step
 }
+
+// Sum of appended lists (v0.88): sum(append(xs, ys)) is sum(xs) + sum(ys).
+// Checked by list induction; the runtime functions sum and append are tested
+// on non-negative values, and the Nat model does not cover negative Int sums
+// or machine overflow.
+proof sum_append about append {
+    theorem forall xs: List<Nat>. forall ys: List<Nat>. sum(append(xs, ys)) == add(sum(xs), sum(ys))
+    step base: forall ys: List<Nat>. sum(append(nil, ys)) == add(sum(nil), sum(ys)) by intro {
+        given ys: List<Nat>
+        step body: sum(append(nil, ys)) == add(sum(nil), sum(ys)) by reduce
+    }
+    step cons: forall x: Nat. forall xs: List<Nat>. (forall ys: List<Nat>. sum(append(xs, ys)) == add(sum(xs), sum(ys))) -> (forall ys: List<Nat>. sum(append(cons(x, xs), ys)) == add(sum(cons(x, xs)), sum(ys))) by intro {
+        given x: Nat
+        given xs: List<Nat>
+        assume ih: forall ys: List<Nat>. sum(append(xs, ys)) == add(sum(xs), sum(ys))
+        step inner: forall ys: List<Nat>. sum(append(cons(x, xs), ys)) == add(sum(cons(x, xs)), sum(ys)) by intro {
+            given ys: List<Nat>
+            step ih1: sum(append(xs, ys)) == add(sum(xs), sum(ys)) by forall_elim using ih with ys
+            step marker: add(x, sum(append(xs, ys))) == add(x, sum(append(xs, ys))) by refl
+            step lhs1: add(x, sum(append(xs, ys))) == add(x, add(sum(xs), sum(ys))) by subst using ih1, marker
+            step as1: forall a2: Nat. forall a3: Nat. add(add(x, a2), a3) == add(x, add(a2, a3)) by forall_elim using add_assoc with x
+            step as2: forall a3: Nat. add(add(x, sum(xs)), a3) == add(x, add(sum(xs), a3)) by forall_elim using as1 with sum(xs)
+            step as3: add(add(x, sum(xs)), sum(ys)) == add(x, add(sum(xs), sum(ys))) by forall_elim using as2 with sum(ys)
+            step as3r: add(x, add(sum(xs), sum(ys))) == add(add(x, sum(xs)), sum(ys)) by sym using as3
+            step body: sum(append(cons(x, xs), ys)) == add(sum(cons(x, xs)), sum(ys)) by trans using lhs1, as3r
+        }
+    }
+    step main: forall xs: List<Nat>. forall ys: List<Nat>. sum(append(xs, ys)) == add(sum(xs), sum(ys)) by list_induction using base, cons
+}
+
+// Sum is unchanged by reversing a list (v0.88).
+proof sum_reverse about reverse {
+    theorem forall xs: List<Nat>. sum(reverse(xs)) == sum(xs)
+    step base: sum(reverse(nil)) == sum(nil) by reduce
+    step cons: forall x: Nat. forall xs: List<Nat>. sum(reverse(xs)) == sum(xs) -> sum(reverse(cons(x, xs))) == sum(cons(x, xs)) by intro {
+        given x: Nat
+        given xs: List<Nat>
+        assume ih: sum(reverse(xs)) == sum(xs)
+        step sa1: forall ys: List<Nat>. sum(append(reverse(xs), ys)) == add(sum(reverse(xs)), sum(ys)) by forall_elim using sum_append with reverse(xs)
+        step sa2: sum(append(reverse(xs), cons(x, nil))) == add(sum(reverse(xs)), sum(cons(x, nil))) by forall_elim using sa1 with cons(x, nil)
+        step sa3: sum(append(reverse(xs), cons(x, nil))) == add(sum(xs), sum(cons(x, nil))) by subst using ih, sa2
+        step sz: add(sum(cons(x, nil)), 0) == sum(cons(x, nil)) by reduce
+        step cm: forall c2: Nat. add(x, c2) == add(c2, x) by forall_elim using add_comm with x
+        step cm2: add(x, sum(xs)) == add(sum(xs), x) by forall_elim using cm with sum(xs)
+        step cm2s: add(sum(xs), x) == add(x, sum(xs)) by sym using cm2
+        step body: sum(reverse(cons(x, xs))) == sum(cons(x, xs)) by trans using sa3, cm2s
+    }
+    step main: forall xs: List<Nat>. sum(reverse(xs)) == sum(xs) by list_induction using base, cons
+}
