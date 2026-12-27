@@ -121,7 +121,7 @@ fn main() {
   assert.deepEqual(wasm.output, expected);
 });
 
-test("v0.83 nested patterns reject missing cases, bad guards and unreachable arms with E0322/E0315/E0301", () => {
+test("v0.83 nested patterns reject missing cases, bad guards and unreachable arms with E0322/E0315/E0338", () => {
   const base = `enum Tree { Leaf, Node(Int, Tree, Tree) }
 enum Colour { Red, Blue }
 fn f(t: Tree) -> Int {
@@ -134,8 +134,8 @@ fn f(t: Tree) -> Int {
   assert.equal(errorCode(guardOnly, "guardcover.vel"), "E0322");
   assert.match(errorMessage(guardOnly, "guardcover.vel"), /`match` does not cover `Tree::Node`/);
   const badGuard = base + "        Tree::Node(n, _, _) if n => n,\n        Tree::Leaf => 0,\n    }\n}\nfn main() {}\n";
-  assert.equal(errorCode(badGuard, "badguard.vel"), "E0301");
-  assert.match(errorMessage(badGuard, "badguard.vel"), /type mismatch: expected `Bool`, found `Int`/);
+  assert.equal(errorCode(badGuard, "badguard.vel"), "E0338");
+  assert.match(errorMessage(badGuard, "badguard.vel"), /match guard must be `Bool`, found `Int`/);
   const wrongNestedType = `enum Tree { Leaf, Node(Int, Tree, Tree) }
 fn f(o: Option<Int>) -> Int {
     return match o {

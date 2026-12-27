@@ -1607,7 +1607,16 @@ class Checker {
       for (const b of bindings) this.bind(b.pattern.name.name, { type: b.type, mutable: false });
       if (arm.guard) {
         const gt = this.checkExpr(arm.guard);
-        this.unify(BOOL, gt, arm.guard.pos, "a match guard must be `Bool`");
+        const resolvedGuard = resolve(gt);
+        if (resolvedGuard.kind !== "Bool") {
+          throw err(
+            "E0338",
+            `match guard must be \`Bool\`, found \`${typeToString(resolvedGuard)}\``,
+            arm.guard.pos,
+            1,
+            "write a Bool condition after `if`, for example `if n > 0`",
+          );
+        }
       }
       const bt = this.checkExpr(arm.body, resolve(result).kind === "Var" ? undefined : result);
       this.scopes.pop();
