@@ -224,6 +224,14 @@ fn mk_node(n: Sexp, l: Sexp, r: Sexp) -> Sexp {
     return lst([atom("node"), n, l, r])
 }
 
+fn mk_end() -> Sexp {
+    return lst([atom("end")])
+}
+
+fn mk_link(n: Sexp, rest: Sexp) -> Sexp {
+    return lst([atom("link"), n, rest])
+}
+
 fn mk_app(name: String, a: Sexp) -> Sexp {
     return lst([atom(name), a])
 }
@@ -389,7 +397,8 @@ fn binary_ty(t: Sexp, wa: String, wb: String, result: String, vars: List<VarBind
 }
 
 fn proof_type_ok(ty: String) -> Bool {
-    return ty == "Nat" || ty == "List<Nat>" || ty == "Bool" || ty == "Int" || ty == "Tree"
+    return ty == "Nat" || ty == "List<Nat>" || ty == "Bool" || ty == "Int" || ty == "Tree" ||
+        ty == "Chain"
 }
 
 fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {
@@ -514,6 +523,38 @@ fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {
             return "ERR:tmirror expects 1 argument"
         }
         return unary_ty(t, "Tree", "Tree", vars)
+    }
+    if h == "end" {
+        if n != 0 {
+            return "ERR:end takes no arguments"
+        }
+        return "Chain"
+    }
+    if h == "link" {
+        if n != 2 {
+            return "ERR:link expects 2 arguments"
+        }
+        var lr = expect_ty(arg(t, 1), "Nat", vars)
+        if is_err(lr) {
+            return lr
+        }
+        lr = expect_ty(arg(t, 2), "Chain", vars)
+        if is_err(lr) {
+            return lr
+        }
+        return "Chain"
+    }
+    if h == "clen" {
+        if n != 1 {
+            return "ERR:clen expects 1 argument"
+        }
+        return unary_ty(t, "Chain", "Nat", vars)
+    }
+    if h == "cappend" {
+        if n != 2 {
+            return "ERR:cappend expects 2 arguments"
+        }
+        return binary_ty(t, "Chain", "Chain", "Chain", vars)
     }
     if h == "not" {
         if n != 1 {
@@ -1291,6 +1332,29 @@ fn norm_tmirror(a: Sexp) -> Sexp {
     return mk_app("tmirror", x)
 }
 
+fn norm_clen(a: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if head(x) == "end" && len(as_list(x)) == 1 {
+        return atom("0")
+    }
+    if head(x) == "link" && len(as_list(x)) == 3 {
+        return norm_succ(norm_clen(arg(x, 2)))
+    }
+    return mk_app("clen", x)
+}
+
+fn norm_cappend(a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(a)
+    let y = norm_term(b)
+    if head(x) == "end" && len(as_list(x)) == 1 {
+        return y
+    }
+    if head(x) == "link" && len(as_list(x)) == 3 {
+        return mk_link(norm_term(arg(x, 1)), norm_cappend(arg(x, 2), y))
+    }
+    return mk_bin("cappend", x, y)
+}
+
 fn norm_term(t: Sexp) -> Sexp {
     if is_atom(t) {
         return t
@@ -1334,6 +1398,18 @@ fn norm_term(t: Sexp) -> Sexp {
     }
     if h == "tmirror" {
         return norm_tmirror(arg(t, 1))
+    }
+    if h == "end" {
+        return t
+    }
+    if h == "link" {
+        return mk_link(norm_term(arg(t, 1)), norm_term(arg(t, 2)))
+    }
+    if h == "clen" {
+        return norm_clen(arg(t, 1))
+    }
+    if h == "cappend" {
+        return norm_cappend(arg(t, 1), arg(t, 2))
     }
     if h == "sorted" {
         return norm_sorted(arg(t, 1))
@@ -2717,6 +2793,136 @@ fn rule_tree_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
     }
 }
 
+fn rule_chain_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
+    if len(uses) != 2 {
+        fail(
+            ctx,
+            "P005",
+            "chain_induction needs two facts in `using`: the base case and the step case (got " +
+                from_int(len(uses)) +
+                ")",
+            "using base, step",
+        )
+        return
+    }
+    let a = use_formula(ctx, uses, 0)
+    if len(a) == 0 {
+        return
+    }
+    let b = use_formula(ctx, uses, 1)
+    if len(b) == 0 {
+        return
+    }
+    let goal = norm_formula(formula)
+    if head(goal) != "forall" || len(as_list(goal)) != 4 {
+        fail(ctx, "P004", "chain_induction must prove a forall formula", "forall c: Chain. P(c)")
+        return
+    }
+    let v = as_atom(arg(goal, 1))
+    let ty = as_atom(arg(goal, 2))
+    let body = arg(goal, 3)
+    if ty != "Chain" {
+        fail(
+            ctx,
+            "P004",
+            "chain_induction needs a forall over Chain, found " + ty,
+            "forall c: Chain. P(c)",
+        )
+        return
+    }
+    let baseWant = subst_formula(body, v, mk_end())
+    if !formula_eq_norm(a[0], baseWant) {
+        fail(
+            ctx,
+            "P005",
+            "chain_induction base case does not match the goal: expected `" +
+                show_formula_norm(baseWant) +
+                "`, got `" +
+                show_formula_norm(a[0]) +
+                "`",
+            "base fact proving " + show_formula_norm(baseWant),
+        )
+        return
+    }
+    let st = norm_formula(b[0])
+    if head(st) != "forall" || len(as_list(st)) != 4 || as_atom(arg(st, 2)) != "Nat" {
+        fail(
+            ctx,
+            "P006",
+            "chain_induction step fact must start with `forall n: Nat.`",
+            "forall n: Nat. forall c: Chain. P(c) -> P(link(n, c))",
+        )
+        return
+    }
+    let n = as_atom(arg(st, 1))
+    if n == v {
+        fail(
+            ctx,
+            "P006",
+            "chain_induction label variable must differ from the chain variable `" + v + "`",
+            "use a fresh name for the link label",
+        )
+        return
+    }
+    let cvl = arg(st, 3)
+    if head(cvl) != "forall" || len(as_list(cvl)) != 4 || as_atom(arg(cvl, 2)) != "Chain" {
+        fail(
+            ctx,
+            "P006",
+            "chain_induction step fact must continue with `forall c: Chain.`",
+            "forall n: Nat. forall c: Chain. P(c) -> P(link(n, c))",
+        )
+        return
+    }
+    let c = as_atom(arg(cvl, 1))
+    if c == v || c == n {
+        fail(
+            ctx,
+            "P006",
+            "chain_induction tail variable must be fresh",
+            "use a fresh name for the rest of the chain",
+        )
+        return
+    }
+    let imp = arg(cvl, 3)
+    if head(imp) != "imp" || len(as_list(imp)) != 3 {
+        fail(
+            ctx,
+            "P006",
+            "chain_induction step fact must be an implication from the induction hypothesis",
+            "P(c) -> P(link(n, c))",
+        )
+        return
+    }
+    let ih = subst_formula(body, v, atom(c))
+    if !formula_eq_norm(arg(imp, 1), ih) {
+        fail(
+            ctx,
+            "P006",
+            "chain_induction hypothesis does not match: expected `" + show_formula_norm(ih) +
+                "`, got `" +
+                show_formula_norm(arg(imp, 1)) +
+                "`",
+            "the induction hypothesis for the rest of the chain",
+        )
+        return
+    }
+    let conclWant = subst_formula(body, v, mk_link(atom(n), atom(c)))
+    if !formula_eq_norm(arg(imp, 2), conclWant) {
+        fail(
+            ctx,
+            "P006",
+            "chain_induction step conclusion does not match the link case: expected `" +
+                show_formula_norm(conclWant) +
+                "`, got `" +
+                show_formula_norm(arg(imp, 2)) +
+                "`",
+            "the goal with " + v + " replaced by link(" + n + ", " + c + ")",
+        )
+        return
+    }
+}
+
 // ---- block and step handling ----
 fn handle_given(ctx: Ctx, info: BlockInfo, name: String, ty: String) {
     if !proof_type_ok(ty) {
@@ -2724,7 +2930,7 @@ fn handle_given(ctx: Ctx, info: BlockInfo, name: String, ty: String) {
             ctx,
             "P003",
             "given variable `" + name + "` has unknown type `" + ty + "`",
-            "Nat, List<Nat>, Bool, Int or Tree",
+            "Nat, List<Nat>, Bool, Int, Tree or Chain",
         )
         return
     }
@@ -2952,11 +3158,15 @@ fn check_rule(
         rule_tree_induction(ctx, formula, uses)
         return
     }
+    if rule == "chain_induction" {
+        rule_chain_induction(ctx, formula, uses)
+        return
+    }
     fail(
         ctx,
         "P004",
         "unknown rule `" + rule + "`",
-        "one of: refl, reduce, unfold, sym, trans, subst, hyp, and_intro, and_left, and_right, imp_elim, forall_elim, exists_intro, exists_elim, nat_induction, list_induction, int_induction, bool_cases, tree_induction, intro",
+        "one of: refl, reduce, unfold, sym, trans, subst, hyp, and_intro, and_left, and_right, imp_elim, forall_elim, exists_intro, exists_elim, nat_induction, list_induction, int_induction, bool_cases, tree_induction, chain_induction, intro",
     )
 }
 
@@ -3037,7 +3247,7 @@ fn check_proof(ctx: Ctx, name: String, about: String, goal: Sexp, events: List<E
             ctx,
             "P003",
             "theorem goal is not a well-typed formula: " + terr,
-            "a closed formula over Nat, List<Nat>, Bool, Int and Tree",
+            "a closed formula over Nat, List<Nat>, Bool, Int, Tree and Chain",
         )
         return
     }

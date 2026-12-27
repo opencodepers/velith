@@ -363,3 +363,98 @@ proof wide_int_mul_neg about wide_imul {
         step body: imul(ineg(a), b) == ineg(imul(a, b)) by reduce
     }
 }
+
+// Distribution of multiplication over subtraction on Int (v0.87).
+proof wide_int_mul_sub_distrib about wide_imul {
+    theorem forall a: Int. forall b: Int. forall c: Int. imul(a, isub(b, c)) == isub(imul(a, b), imul(a, c))
+    step main: forall a: Int. forall b: Int. forall c: Int. imul(a, isub(b, c)) == isub(imul(a, b), imul(a, c)) by intro {
+        given a: Int
+        given b: Int
+        given c: Int
+        step body: imul(a, isub(b, c)) == isub(imul(a, b), imul(a, c)) by reduce
+    }
+}
+
+// Distribution of multiplication over subtraction on the left on Int (v0.87).
+proof wide_int_mul_sub_distrib_left about wide_imul {
+    theorem forall a: Int. forall b: Int. forall c: Int. imul(isub(a, b), c) == isub(imul(a, c), imul(b, c))
+    step main: forall a: Int. forall b: Int. forall c: Int. imul(isub(a, b), c) == isub(imul(a, c), imul(b, c)) by intro {
+        given a: Int
+        given b: Int
+        given c: Int
+        step body: imul(isub(a, b), c) == isub(imul(a, c), imul(b, c)) by reduce
+    }
+}
+
+// A double negation in both multiplication operands cancels on Int (v0.87).
+proof wide_int_mul_neg_neg about wide_imul {
+    theorem forall a: Int. forall b: Int. imul(ineg(a), ineg(b)) == imul(a, b)
+    step main: forall a: Int. forall b: Int. imul(ineg(a), ineg(b)) == imul(a, b) by intro {
+        given a: Int
+        given b: Int
+        step body: imul(ineg(a), ineg(b)) == imul(a, b) by reduce
+    }
+}
+
+// Multiplying by negative one negates an Int (v0.87).
+proof wide_int_mul_neg_one about wide_imul {
+    theorem forall a: Int. imul(ineg(1), a) == ineg(a)
+    step main: forall a: Int. imul(ineg(1), a) == ineg(a) by intro {
+        given a: Int
+        step body: imul(ineg(1), a) == ineg(a) by reduce
+    }
+}
+
+// Adding then subtracting on the right cancels on Int (v0.87).
+proof wide_int_add_sub_right about wide_isub {
+    theorem forall a: Int. forall b: Int. isub(iadd(a, b), a) == b
+    step main: forall a: Int. forall b: Int. isub(iadd(a, b), a) == b by intro {
+        given a: Int
+        given b: Int
+        step body: isub(iadd(a, b), a) == b by reduce
+    }
+}
+
+// The linked-chain enum proof type (v0.87). This is a sound fixed second enum
+// shape; general arbitrary-enum induction is still open.
+enum Chain {
+    End,
+    Link(Int, Chain),
+}
+
+// Number of links in a Chain (real compiled function for the Chain bridge).
+fn clen(c: Chain) -> Int {
+    return match c {
+        Chain::End => 0,
+        Chain::Link(_, rest) => 1 + clen(rest),
+    }
+}
+
+// Append two chains (real compiled function for the Chain bridge).
+fn cappend(a: Chain, b: Chain) -> Chain {
+    return match a {
+        Chain::End => b,
+        Chain::Link(v, rest) => Chain::Link(v, cappend(rest, b)),
+    }
+}
+
+// Chain induction: length of an appended chain is the sum of lengths.
+proof wide_chain_len_append about cappend {
+    theorem forall a: Chain. forall b: Chain. clen(cappend(a, b)) == add(clen(a), clen(b))
+    step base: forall b: Chain. clen(cappend(end(), b)) == add(clen(end()), clen(b)) by intro {
+        given b: Chain
+        step body: clen(cappend(end(), b)) == add(clen(end()), clen(b)) by reduce
+    }
+    step step: forall n: Nat. forall c: Chain. (forall b: Chain. clen(cappend(c, b)) == add(clen(c), clen(b))) -> (forall b: Chain. clen(cappend(link(n, c), b)) == add(clen(link(n, c)), clen(b))) by intro {
+        given n: Nat
+        given c: Chain
+        assume ih: forall b: Chain. clen(cappend(c, b)) == add(clen(c), clen(b))
+        step inner: forall b: Chain. clen(cappend(link(n, c), b)) == add(clen(link(n, c)), clen(b)) by intro {
+            given b: Chain
+            step h: clen(cappend(c, b)) == add(clen(c), clen(b)) by forall_elim using ih with b
+            step marker: succ(add(clen(c), clen(b))) == succ(add(clen(c), clen(b))) by refl
+            step body: clen(cappend(link(n, c), b)) == add(clen(link(n, c)), clen(b)) by subst using h, marker
+        }
+    }
+    step main: forall a: Chain. forall b: Chain. clen(cappend(a, b)) == add(clen(a), clen(b)) by chain_induction using base, step
+}

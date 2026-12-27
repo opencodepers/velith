@@ -226,7 +226,7 @@ export class Parser {
   private parseProofType(): ProofType {
     this.proofSkip();
     const t = this.peek();
-    if (t.kind === "ident" && (t.text === "Nat" || t.text === "Bool" || t.text === "Int" || t.text === "Tree")) {
+    if (t.kind === "ident" && (t.text === "Nat" || t.text === "Bool" || t.text === "Int" || t.text === "Tree" || t.text === "Chain")) {
       this.advance();
       return t.text as ProofType;
     }
@@ -243,7 +243,7 @@ export class Parser {
       this.expect(">", "`>` to close `List<Nat>`");
       return "List<Nat>";
     }
-    throw err("E0201", `expected a proof type (Nat, List<Nat>, Bool, Int or Tree), found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length));
+    throw err("E0201", `expected a proof type (Nat, List<Nat>, Bool, Int, Tree or Chain), found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length));
   }
 
   private parseProof(): ProofDecl {

@@ -86,7 +86,7 @@ export interface FnDecl extends Node {
 
 
 // ---- Proof declarations (v0.65) ----
-export type ProofType = "Nat" | "List<Nat>" | "Bool" | "Int" | "Tree";
+export type ProofType = "Nat" | "List<Nat>" | "Bool" | "Int" | "Tree" | "Chain";
 
 export interface ProofDecl extends Node {
   kind: "proof";
