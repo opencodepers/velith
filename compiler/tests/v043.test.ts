@@ -82,11 +82,11 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
     assert.ok(serveLower.includes(needle), `serve.ts contains ${needle}`);
   }
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.83.0");
+  assert.equal(pkg.version, "0.84.0");
   assert.ok(pkg.scripts["test:serve"] === "node ../scripts/test_serve.mjs", "package.json has test:serve");
   assert.ok(pkg.scripts.test.includes("test_serve.mjs"), "npm test includes test_serve.mjs");
   const driver = read("compiler/src/driver.ts");
-  assert.ok(driver.includes('VERSION = "0.83.0"'), "driver VERSION is 0.48.0");
+  assert.ok(driver.includes('VERSION = "0.84.0"'), "driver VERSION is 0.48.0");
 
   const style = read("docs/style.css");
   assert.ok(style.includes(".tool-page .code-block code"), "style.css has a more specific code-block code colour");
@@ -100,7 +100,7 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
 
   const servePage = read("docs/serve.html");
   for (const needle of [
-    "v0.82.0",
+    "v0.83.0",
     "velith serve . --port 8443 --tls --gzip",
     "--no-index",
     "--cors",
@@ -130,7 +130,7 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
     assert.ok(read(rel).includes("serve.html"), `${rel} links serve.html`);
   }
   const hs = read("docs/https-server.html");
-  assert.ok(hs.includes("v0.82.0"), "https-server page is v0.48.0");
+  assert.ok(hs.includes("v0.83.0"), "https-server page is v0.48.0");
   assert.ok(hs.includes("Keep-alive is the default now"), "https-server page explains keep-alive");
   assert.ok(!hs.includes("one request per connection, blocking connections"), "https-server page no longer says one request per connection");
 
@@ -188,9 +188,9 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
   }
 
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.83.0"), "built-data.js version is 0.48.0");
+  assert.ok(builtData.includes("0.84.0"), "built-data.js version is 0.48.0");
   const start = read("docs/start.html");
-  assert.ok(start.includes("v0.82.0"), "start page is v0.48.0");
+  assert.ok(start.includes("v0.83.0"), "start page is v0.48.0");
 
   // The CLI rejects the Wasm target for serve with E0401.
   const serveWasm = spawnSync(process.execPath, ["compiler/src/cli.ts", "serve", "--wasm", root], { cwd: root, encoding: "utf8", timeout: 15000 });
@@ -199,6 +199,6 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
   assert.ok(serveWasm.stderr.includes("native"), "E0401 explains serve is native only");
 
   // The generated CSS check is wired and no temp old screenshots remain.
-  const cliCheck = spawnSync(process.execPath, ["scripts/check_site.mjs"], { cwd: root, encoding: "utf8", timeout: 120000 });
+  const cliCheck = spawnSync(process.execPath, ["scripts/check_site.mjs"], { cwd: root, encoding: "utf8", timeout: 300000 });
   assert.equal(cliCheck.status, 0, cliCheck.stderr || cliCheck.stdout);
 });

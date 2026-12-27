@@ -200,7 +200,7 @@ test("v0.82.0 motion fix, tide demo, proof data, docs and release wiring are pre
     "point sprites",
     "fixed-point",
     'data-proof-block="motion"',
-    "v0.82.0",
+    "v0.83.0",
   ]) {
     assert.ok(motionHtml.includes(needle), "motion.html has " + needle);
   }
@@ -215,7 +215,7 @@ test("v0.82.0 motion fix, tide demo, proof data, docs and release wiring are pre
   );
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.83.0"',
+    'version: "0.84.0"',
     "async function fpsGuard",
     "real rAF average holds at least 50 fps",
     "avgMs <= 20.0",
@@ -269,7 +269,7 @@ test("v0.82.0 motion fix, tide demo, proof data, docs and release wiring are pre
     "proof-render.js",
     "demos/tide.wasm",
     "What is proven here",
-    "v0.82.0",
+    "v0.83.0",
   ]) {
     assert.ok(tideHtml.includes(needle), "tide.html has " + needle);
   }
@@ -345,10 +345,10 @@ test("v0.82.0 motion fix, tide demo, proof data, docs and release wiring are pre
   // Built data entry for tide, index and spec wiring.
   const built = read("docs/built-data.js");
   assert.ok(
-    (built.includes('"version": "0.83.0"') ||
-      built.includes('"version":"0.83.0"')) &&
+    (built.includes('"version": "0.84.0"') ||
+      built.includes('"version":"0.84.0"')) &&
       built.includes('"entryCount": 34'),
-    "built data is 0.82.0 with 34 entries",
+    "built data is 0.83.0 with 34 entries",
   );
   assert.ok(
     built.includes('"id": "tide"') || built.includes('"id":"tide"'),
@@ -392,9 +392,9 @@ test("v0.82.0 motion fix, tide demo, proof data, docs and release wiring are pre
       changelog.includes("50 fps"),
   );
   for (const page of ["README.md", "PROGRESS.md", "TASKS.md"]) {
-    assert.ok(read(page).includes("v0.82.0"), page + " mentions v0.82.0");
+    assert.ok(read(page).includes("v0.83.0"), page + " mentions v0.83.0");
   }
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.83.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'));
-  assert.ok(read("scripts/check_site.mjs").includes('version === "0.83.0"'));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.84.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.84.0"'));
+  assert.ok(read("scripts/check_site.mjs").includes('version === "0.84.0"'));
 });

@@ -2704,6 +2704,8 @@ interface WasmContext {
   typeKind: (t: IrType) => number;
   closureKind: (fnName: string) => number;
   gcMaybeIndex: () => number;
+  callDepthGlobal: number;
+  recursionLimit: number;
 }
 
 class WasmFunction {
@@ -2826,6 +2828,16 @@ class WasmFunction {
 
   getLocal(idx: number): void {
     this.op(0x20);
+    this.w.uleb(idx);
+  }
+
+  gget(idx: number): void {
+    this.op(0x23);
+    this.w.uleb(idx);
+  }
+
+  gset(idx: number): void {
+    this.op(0x24);
     this.w.uleb(idx);
   }
 
@@ -3178,16 +3190,19 @@ class WasmFunction {
       case "return": {
         if (s.value === null) {
           this.releaseAllScopes();
+          this.leaveCall();
           this.op(0x0f);
         } else if (s.valueType === "Unit") {
           this.expr(s.value);
           this.releaseAllScopes();
+          this.leaveCall();
           this.op(0x0f);
         } else {
           this.expr(s.value);
           const t = this.declareTemp(s.valueType);
           this.setLocal(t);
           this.releaseAllScopes();
+          this.leaveCall();
           this.getLocal(t);
           this.op(0x0f);
         }
@@ -3230,6 +3245,132 @@ class WasmFunction {
   callImport(name: string): void {
     this.op(0x10);
     this.w.uleb(this.ctx.importIndex(name));
+  }
+
+  private trapArith(kind: number, pos: { line: number; file: string }): void {
+    this.i32(kind);
+    this.i64(BigInt(pos.line));
+    this.i32(this.ctx.literalPtr(pos.file));
+    this.callImport("arith_fail");
+    this.op(0x00);
+  }
+
+  enterCall(pos: { line: number; file: string }): void {
+    const g = this.ctx.callDepthGlobal;
+    this.gget(g);
+    this.i32(1);
+    this.op(0x6a);
+    this.gset(g);
+    this.gget(g);
+    this.i32(this.ctx.recursionLimit);
+    this.op(0x4a); // i32.gt_s
+    this.ifVoid();
+    this.i64(BigInt(pos.line));
+    this.i32(this.ctx.literalPtr(pos.file));
+    this.callImport("recursion_fail");
+    this.op(0x00);
+    this.end();
+  }
+
+  leaveCall(): void {
+    const g = this.ctx.callDepthGlobal;
+    this.gget(g);
+    this.i32(1);
+    this.op(0x6b);
+    this.gset(g);
+  }
+
+  private emitIntBinary(op: string, a: number, b: number, pos: { line: number; file: string }): void {
+    const r = this.declareTemp("Int");
+    const f = (x: number): void => this.getLocal(x);
+    if (op === "+") {
+      f(a); f(b); this.op(0x7c); this.setLocal(r);
+      // overflow when (b > 0 && r < a) || (b < 0 && r > a)
+      f(b); this.i64(0n); this.op(0x55);
+      f(r); f(a); this.op(0x53);
+      this.op(0x71);
+      f(b); this.i64(0n); this.op(0x53);
+      f(r); f(a); this.op(0x55);
+      this.op(0x71);
+      this.op(0x72);
+      this.ifVoid();
+      this.trapArith(0, pos);
+      this.end();
+      f(r);
+      return;
+    }
+    if (op === "-") {
+      f(a); f(b); this.op(0x7d); this.setLocal(r);
+      // overflow when (b > 0 && r > a) || (b < 0 && r < a)
+      f(b); this.i64(0n); this.op(0x55);
+      f(r); f(a); this.op(0x55);
+      this.op(0x71);
+      f(b); this.i64(0n); this.op(0x53);
+      f(r); f(a); this.op(0x53);
+      this.op(0x71);
+      this.op(0x72);
+      this.ifVoid();
+      this.trapArith(1, pos);
+      this.end();
+      f(r);
+      return;
+    }
+    if (op === "*") {
+      f(a); f(b); this.op(0x7e); this.setLocal(r);
+      // only check when both operands are non-zero
+      f(a); this.i64(0n); this.op(0x52);
+      f(b); this.i64(0n); this.op(0x52);
+      this.op(0x71);
+      this.ifVoid();
+      // a == MIN && b == -1, or b == MIN && a == -1
+      f(a); this.i64(-9223372036854775808n); this.op(0x51);
+      f(b); this.i64(-1n); this.op(0x51);
+      this.op(0x71);
+      f(b); this.i64(-9223372036854775808n); this.op(0x51);
+      f(a); this.i64(-1n); this.op(0x51);
+      this.op(0x71);
+      this.op(0x72);
+      this.ifVoid();
+      this.trapArith(2, pos);
+      this.end();
+      f(r); f(b); this.op(0x7f); f(a); this.op(0x52);
+      this.ifVoid();
+      this.trapArith(2, pos);
+      this.end();
+      this.end();
+      f(r);
+      return;
+    }
+    if (op === "/") {
+      f(b); this.i64(0n); this.op(0x51);
+      this.ifVoid();
+      this.trapArith(4, pos);
+      this.end();
+      f(a); this.i64(-9223372036854775808n); this.op(0x51);
+      f(b); this.i64(-1n); this.op(0x51);
+      this.op(0x71);
+      this.ifVoid();
+      this.trapArith(6, pos);
+      this.end();
+      f(a); f(b); this.op(0x7f);
+      return;
+    }
+    if (op === "%") {
+      f(b); this.i64(0n); this.op(0x51);
+      this.ifVoid();
+      this.trapArith(5, pos);
+      this.end();
+      f(a); this.i64(-9223372036854775808n); this.op(0x51);
+      f(b); this.i64(-1n); this.op(0x51);
+      this.op(0x71);
+      this.ifResult(I64);
+      this.i64(0n);
+      this.elseOp();
+      f(a); f(b); this.op(0x81);
+      this.end();
+      return;
+    }
+    throw new Error(`internal error: checked Int operator ${op}`);
   }
 
   binary(e: Extract<IrExpr, { kind: "binary" }>): void {
@@ -3286,6 +3427,16 @@ class WasmFunction {
         return;
       }
       throw new Error(`internal error: Wasm binary operator ${op} on String`);
+    }
+    if (t === "Int" && (op === "+" || op === "-" || op === "*" || op === "/" || op === "%")) {
+      const a = this.declareTemp("Int");
+      const b = this.declareTemp("Int");
+      this.expr(e.left);
+      this.setLocal(a);
+      this.expr(e.right);
+      this.setLocal(b);
+      this.emitIntBinary(op, a, b, e.pos);
+      return;
     }
     this.expr(e.left);
     this.expr(e.right);
@@ -5355,10 +5506,18 @@ class WasmFunction {
       case "unary": {
         if (e.op === "-") {
           if (e.operandType === "Int") {
-            this.op(0x42);
-            this.w.sleb(0n, 64);
             this.expr(e.operand);
-            this.op(0x7d);
+            const v = this.declareTemp("Int");
+            this.setLocal(v);
+            this.getLocal(v);
+            this.i64(-9223372036854775808n);
+            this.op(0x51); // i64.eq
+            this.ifVoid();
+            this.trapArith(3, e.pos);
+            this.end();
+            this.i64(0n);
+            this.getLocal(v);
+            this.op(0x7d); // i64.sub
           } else {
             this.expr(e.operand);
             this.op(0x9a);
@@ -5509,6 +5668,7 @@ class WasmFunction {
         this.op(0x46);
         this.ifVoid();
         this.releaseAllScopes();
+        this.leaveCall();
         this.getLocal(scrut);
         this.op(0x0f);
         this.end();
@@ -5924,6 +6084,7 @@ class WasmFunction {
       groups.push(g.bytes);
       k += n;
     }
+    this.leaveCall();
     const body = new Writer();
     body.vec(groups);
     body.raw(this.w.bytes);
@@ -6146,11 +6307,13 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
       case "unary":
         visitType(e.type);
         visitType(e.operandType);
+        if (e.op === "-" && e.operandType === "Int") addLiteral(e.pos.file);
         scanExpr(e.operand);
         return;
       case "binary":
         visitType(e.type);
         visitType(e.operandType);
+        if (e.operandType === "Int" && (e.op === "+" || e.op === "-" || e.op === "*" || e.op === "/" || e.op === "%")) addLiteral(e.pos.file);
         scanExpr(e.left);
         scanExpr(e.right);
         return;
@@ -6318,6 +6481,7 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
   for (const st of mod.structs) for (const f of st.fields) visitType(f.type);
   for (const en of mod.enums) for (const v of en.variants) for (const t of v.fields) visitType(t);
   for (const fn of mod.functions) {
+    addLiteral(fn.pos.file);
     visitType(fn.returnType);
     for (const p of fn.params) visitType(p.type);
     if (fn.captures) for (const c of fn.captures) visitType(c.type);
@@ -6360,6 +6524,8 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
   if (usesPanic) addImport("panic", [I32], []);
   if (usesAssertFail) addImport("assert_fail", [I32, I64], []);
   if (usesListOob) addImport("list_oob", [I64, I64], []);
+  addImport("arith_fail", [I32, I64, I32], []);
+  addImport("recursion_fail", [I64, I32], []);
   for (const name of extraImports) {
     const sig = EXTRA_IMPORT_SIGS[name]!;
     addImport(name, sig.params, sig.results);
@@ -6676,7 +6842,7 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
   // and (with profiling) g4 alloc count, g5 alloc bytes, g6 GC runs, g7 string copy bytes.
   {
     const w = new Writer();
-    w.uleb(profiling ? 12 : 4);
+    w.uleb(profiling ? 13 : 5);
     w.byte(I32);
     w.byte(0x01);
     w.byte(0x41);
@@ -6703,6 +6869,12 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
         w.byte(0x0b);
       }
     }
+    // Call depth global: index 4 normally, index 12 when profiling uses 4..11.
+    w.byte(I32);
+    w.byte(0x01);
+    w.byte(0x41);
+    w.sleb(0n, 32);
+    w.byte(0x0b);
     sections.push({ id: 6, data: w.bytes });
   }
 
@@ -7882,9 +8054,12 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
       typeKind: kindOfType,
       closureKind: (fnName) => closureKindMap.get(fnName) ?? 0,
       gcMaybeIndex: () => gcMaybeIdx,
+      callDepthGlobal: profiling ? 12 : 4,
+      recursionLimit: 4096,
     };
     for (const fn of mod.functions) {
       const f = new WasmFunction(fn, ctx);
+      f.enterCall(fn.pos);
       f.gcMaybe();
       f.block(fn.body);
       bodies.push(f.finish());

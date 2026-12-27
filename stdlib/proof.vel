@@ -1089,27 +1089,54 @@ fn int_lit_val(s: Sexp) -> Int {
     return parse_int_or(as_atom(s), 0)
 }
 
+// Flatten an integer sum to its non-literal terms (in order) and the sum of
+// its literal constants. A term and its negation cancel out.
+fn iadd_flatten(t: Sexp, terms: List<Sexp>) -> Int {
+    if head(t) == "iadd" && len(as_list(t)) == 3 {
+        let left = iadd_flatten(arg(t, 1), terms)
+        let right = iadd_flatten(arg(t, 2), terms)
+        return left + right
+    }
+    if is_int_lit(t) {
+        return int_lit_val(t)
+    }
+    let opposite = if head(t) == "ineg" && len(as_list(t)) == 2 {
+        arg(t, 1)
+    } else {
+        mk_app("ineg", t)
+    }
+    var i = 0
+    while i < len(terms) {
+        if sexp_eq(terms[i], opposite) {
+            remove_at(terms, i)
+            return 0
+        }
+        i = i + 1
+    }
+    push(terms, t)
+    return 0
+}
+
+fn iadd_build(terms: List<Sexp>, lit: Int) -> Sexp {
+    if len(terms) == 0 {
+        return atom(from_int(lit))
+    }
+    var res = terms[0]
+    var i = 1
+    while i < len(terms) {
+        res = mk_bin("iadd", res, terms[i])
+        i = i + 1
+    }
+    if lit != 0 {
+        res = mk_bin("iadd", res, atom(from_int(lit)))
+    }
+    return res
+}
+
 fn norm_iadd(a: Sexp, b: Sexp) -> Sexp {
-    let x = norm_term(a)
-    let y = norm_term(b)
-    let xl = is_int_lit(x)
-    let yl = is_int_lit(y)
-    if xl && yl {
-        return atom(from_int(int_lit_val(x) + int_lit_val(y)))
-    }
-    if yl && int_lit_val(y) == 0 {
-        return x
-    }
-    if xl && int_lit_val(x) == 0 {
-        return y
-    }
-    if head(x) == "ineg" && len(as_list(x)) == 2 && sexp_eq(arg(x, 1), y) {
-        return atom("0")
-    }
-    if head(y) == "ineg" && len(as_list(y)) == 2 && sexp_eq(arg(y, 1), x) {
-        return atom("0")
-    }
-    return mk_bin("iadd", x, y)
+    let terms: List<Sexp> = []
+    let lit = iadd_flatten(norm_term(a), terms) + iadd_flatten(norm_term(b), terms)
+    return iadd_build(terms, lit)
 }
 
 fn norm_ineg(a: Sexp) -> Sexp {
@@ -2285,6 +2312,131 @@ fn rule_induction(ctx: Ctx, formula: Sexp, uses: List<String>, rule: String) {
     }
 }
 
+fn check_int_step(
+    ctx: Ctx,
+    rule: String,
+    label: String,
+    st: Sexp,
+    v: String,
+    body: Sexp,
+    next: Sexp,
+) {
+    if head(st) != "forall" || len(as_list(st)) != 4 || as_atom(arg(st, 1)) != v ||
+        as_atom(arg(st, 2)) != "Int" {
+        fail(
+            ctx,
+            "P006",
+            rule + " " + label + " step fact must be `forall " + v + ": Int. P(" + v + ") -> P(" +
+                show_formula_norm(next) +
+                ")`",
+            "the " + label + " step quantified over the same variable " + v,
+        )
+        return
+    }
+    let imp = arg(st, 3)
+    if head(imp) != "imp" || len(as_list(imp)) != 3 {
+        fail(
+            ctx,
+            "P006",
+            rule + " " + label + " step fact must be an implication from the induction hypothesis",
+            "P(" + v + ") -> P(" + show_formula_norm(next) + ")",
+        )
+        return
+    }
+    if !formula_eq_norm(arg(imp, 1), body) {
+        fail(
+            ctx,
+            "P006",
+            rule + " " + label +
+                " step hypothesis does not match the induction hypothesis: expected `" +
+                show_formula_norm(body) +
+                "`, got `" +
+                show_formula_norm(arg(imp, 1)) +
+                "`",
+            "the induction hypothesis " + show_formula_norm(body),
+        )
+        return
+    }
+    let conclWant = subst_formula(body, v, next)
+    if !formula_eq_norm(arg(imp, 2), conclWant) {
+        fail(
+            ctx,
+            "P006",
+            rule + " " + label + " step conclusion does not match the next case: expected `" +
+                show_formula_norm(conclWant) +
+                "`, got `" +
+                show_formula_norm(arg(imp, 2)) +
+                "`",
+            "the goal with " + v + " replaced by " + show_formula_norm(next),
+        )
+    }
+}
+
+fn rule_int_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
+    if len(uses) != 3 {
+        fail(
+            ctx,
+            "P005",
+            "int_induction needs three facts in `using`: the base case, the up step and the down step (got " +
+                from_int(len(uses)) +
+                ")",
+            "using base, up, down",
+        )
+        return
+    }
+    let a = use_formula(ctx, uses, 0)
+    if len(a) == 0 {
+        return
+    }
+    let b = use_formula(ctx, uses, 1)
+    if len(b) == 0 {
+        return
+    }
+    let c = use_formula(ctx, uses, 2)
+    if len(c) == 0 {
+        return
+    }
+    let goal = norm_formula(formula)
+    if head(goal) != "forall" || len(as_list(goal)) != 4 {
+        fail(ctx, "P004", "int_induction must prove a forall formula", "forall n: Int. P(n)")
+        return
+    }
+    let v = as_atom(arg(goal, 1))
+    let ty = as_atom(arg(goal, 2))
+    let body = arg(goal, 3)
+    if ty != "Int" {
+        fail(
+            ctx,
+            "P004",
+            "int_induction needs a forall over Int, found " + ty,
+            "forall n: Int. P(n)",
+        )
+        return
+    }
+    let baseWant = subst_formula(body, v, atom("0"))
+    if !formula_eq_norm(a[0], baseWant) {
+        fail(
+            ctx,
+            "P005",
+            "int_induction base case does not match the goal: expected `" +
+                show_formula_norm(baseWant) +
+                "`, got `" +
+                show_formula_norm(a[0]) +
+                "`",
+            "base fact proving " + show_formula_norm(baseWant),
+        )
+        return
+    }
+    let upTerm = mk_bin("iadd", atom(v), atom("1"))
+    let downTerm = mk_bin("isub", atom(v), atom("1"))
+    let before = len(err_code(ctx))
+    check_int_step(ctx, "int_induction", "up", norm_formula(b[0]), v, body, upTerm)
+    if len(err_code(ctx)) != before {
+        return
+    }
+    check_int_step(ctx, "int_induction", "down", norm_formula(c[0]), v, body, downTerm)
+}
+
 fn rule_bool_cases(ctx: Ctx, formula: Sexp, uses: List<String>) {
     if len(uses) != 2 {
         fail(
@@ -2745,6 +2897,10 @@ fn check_rule(
         rule_induction(ctx, formula, uses, rule)
         return
     }
+    if rule == "int_induction" {
+        rule_int_induction(ctx, formula, uses)
+        return
+    }
     if rule == "bool_cases" {
         rule_bool_cases(ctx, formula, uses)
         return
@@ -2757,7 +2913,7 @@ fn check_rule(
         ctx,
         "P004",
         "unknown rule `" + rule + "`",
-        "one of: refl, reduce, unfold, sym, trans, subst, hyp, and_intro, and_left, and_right, imp_elim, forall_elim, exists_intro, exists_elim, nat_induction, list_induction, bool_cases, tree_induction, intro",
+        "one of: refl, reduce, unfold, sym, trans, subst, hyp, and_intro, and_left, and_right, imp_elim, forall_elim, exists_intro, exists_elim, nat_induction, list_induction, int_induction, bool_cases, tree_induction, intro",
     )
 }
 

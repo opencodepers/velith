@@ -109,6 +109,7 @@ parses one JSON certificate and checks each step with exactly one named rule:
 | `list_induction` | combines a `nil` base and a `cons` step case into `forall xs. P(xs)` |
 | `bool_cases` | combines the cited `P(true)` and `P(false)` facts into `forall b: Bool. P(b)` |
 | `tree_induction` | combines the cited `P(leaf())` base and `forall n l r. P(l) -> P(r) -> P(node(n, l, r))` step into `forall t: Tree. P(t)` |
+| `int_induction` | combines a `P(0)` base, an up step `forall x: Int. P(x) -> P(iadd(x, 1))` and a down step `forall x: Int. P(x) -> P(isub(x, 1))` into `forall x: Int. P(x)` (v0.84) |
 | `intro` | introduces the block's `given` variables and `assume` facts, then checks the block's target |
 
 Every step's conclusion is checked by construction: if it does not follow
@@ -252,8 +253,10 @@ or machine arithmetic.
   compiles user programs. Nothing proves that C/Wasm output matches source
   semantics.
 - No integer overflow or memory safety proof: `Nat` is mathematical; `Int`
-  is a machine integer with wrapping overflow. No theorem covers overflow,
-  allocation, bounds or aliasing.
+  in the kernel is signed mathematical integer arithmetic. Velith `Int`
+  runtime arithmetic is checked since v0.84 (E0330/E0331) and recursion stops
+  at 4096 frames (E0332), but no theorem covers machine overflow, stack
+  depth, allocation, bounds or aliasing.
 - No concurrency reasoning: no threads, races, atomics or async.
 - No sorting theorem (see 38.5).
 - v0.81 added `Bool`, `Int` and `Tree` laws. v0.82 adds real recursive
@@ -345,7 +348,8 @@ their fixed operations, and adds two ordinary rules: `bool_cases` and
 `tree_induction`. The kernel stays one Velith file and grows from 2347 to
 2970 formatted lines with no holes, no `sorry` and no new axioms.
 
-New library `stdlib/wideproof.vel` (10 theorems, 67 steps) with functions
+New library `stdlib/wideproof.vel` (v0.81 had 10 theorems, 67 steps; v0.84
+raises it to 11 theorems, 80 steps) with functions
 `wide_not`, `wide_and`, `wide_or`, `wide_iadd`, `wide_isub`, `wide_ineg`,
 `wide_add_nat` and a clearly marked `wide_tree_model` marker:
 
@@ -363,7 +367,8 @@ New library `stdlib/wideproof.vel` (10 theorems, 67 steps) with functions
   both by `tree_induction` (17 steps each).
 
 The plain-text explanation is generated and drift-checked:
-`stdlib/wideproof.explain.txt` (109 claims, 10 theorems).
+`stdlib/wideproof.explain.txt` (109 claims / 10 theorems in v0.81; 125
+claims / 11 theorems in v0.84).
 `examples/walletproof.vel` is the end-to-end example application: a small
 signed-delta wallet with three real Velith functions, `wallet_apply`,
 `wallet_undo` and `wallet_roundtrip`, and three kernel-checked properties
@@ -443,8 +448,10 @@ proofs from the v0.81 kernel-model marker onto a compiled Velith enum.
   six-file proof run still checks 62 theorems / 467 steps.
 - **Honest limits.** Only `Tree` has a kernel proof type and induction rule;
   there is no generic enum induction or arbitrary-enum theorem language, no
-  `List<Tree>` lemmas, no sorted-list theorem and no general Int induction or
-  commutativity. The model bridge checks source shape and equations, not C
+  `List<Tree>` lemmas and no sorted-list theorem. v0.84 adds `int_induction`
+  and proves `wide_int_add_comm` (`iadd(a, b) == iadd(b, a)`); general
+  multiplication commutativity and general enum induction remain open. The
+  model bridge checks source shape and equations, not C
   or Wasm execution, memory safety, deep recursion stack use or allocation
   cost; recursive enum values are finite immutable trees, and a mutable
   `List` inside an enum could still be aliased and mutated. Enum values still
@@ -464,3 +471,24 @@ proofs from the v0.81 kernel-model marker onto a compiled Velith enum.
   status 200, parsed JSON, `id` 1 and a non-empty title, keeping the same live
   HTTPS, certificate-chain, chunked, redirect and badssl checks with no case
   removed or skipped.
+
+
+## 38.15 v0.84 additions: Int induction and Int arithmetic limits
+
+v0.84 adds the `int_induction` rule (base `P(0)`, up step `P(x) -> P(x + 1)`
+and down step `P(x) -> P(x - 1)`, 3 cited facts) and proves a real signed
+theorem in `stdlib/wideproof.vel`: `wide_int_add_comm` =
+`forall a: Int. forall b: Int. iadd(a, b) == iadd(b, a)` by
+`int_induction using base, up, down` (13 steps). The kernel normalizes
+integer sums to ordered non-literal terms plus one constant, and grows from
+2970 to 3126 formatted lines with no new axiom or trusted hole.
+`stdlib/wideproof.vel` now checks 11 theorems / 80 steps, its explanation has
+125 claims and 11 theorems; with `examples/walletproof.vel` the pair checks
+14 theorems / 86 steps, and all six proof files check 63 theorems / 480
+steps. Natural-number addition commutativity (`wide_add_comm`, `add_comm`)
+continues to pass. Not proved: a sorted-list lemma (still no `List<Int>`,
+`List<Bool>` or `List<Tree>` lemmas), general enum induction and general Int
+multiplication laws. The kernel `Int` is signed mathematical arithmetic; the
+v0.84 checked machine arithmetic (`E0330` overflow, `E0331` divide/remainder
+by zero) and recursion limit (`E0332`, 4096 frames) are runtime rules covered
+by `compiler/tests/v084.test.ts`, not by theorems. See spec chapter 46.
