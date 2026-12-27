@@ -200,7 +200,7 @@ test("v0.82.0 motion fix, tide demo, proof data, docs and release wiring are pre
     "point sprites",
     "fixed-point",
     'data-proof-block="motion"',
-    "v0.87.0",
+    "v0.88.0",
   ]) {
     assert.ok(motionHtml.includes(needle), "motion.html has " + needle);
   }
@@ -269,7 +269,7 @@ test("v0.82.0 motion fix, tide demo, proof data, docs and release wiring are pre
     "proof-render.js",
     "demos/tide.wasm",
     "What is proven here",
-    "v0.87.0",
+    "v0.88.0",
   ]) {
     assert.ok(tideHtml.includes(needle), "tide.html has " + needle);
   }

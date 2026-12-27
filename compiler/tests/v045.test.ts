@@ -149,6 +149,6 @@ test("v0.45 production server, persistence, deploy story and release wiring", ()
   assert.ok(!wsPage.includes("No origin checking"), "ws docs no longer claim no origin checking");
   assert.ok(!wsPage.includes("memory only"), "ws docs no longer claim memory-only history");
   const start = read("docs/start.html");
-  assert.ok(start.includes("v0.87.0"), "start page is v0.48.0");
-  assert.ok(read("docs/deploy.html").includes("v0.87.0"), "deploy page is v0.48.0");
+  assert.ok(start.includes("v0.88.0"), "start page is v0.48.0");
+  assert.ok(read("docs/deploy.html").includes("v0.88.0"), "deploy page is v0.48.0");
 });

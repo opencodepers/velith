@@ -42,12 +42,12 @@
 
   <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap" data-vc="breadcrumb"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Fail clearly, not loudly.</li></ol></nav>
-    <p class="kicker Text text-small color-fg-muted">Guide / Built in Velith · <span data-velith-version>v0.87.0</span></p>
+    <p class="kicker Text text-small color-fg-muted">Guide / Built in Velith · <span data-velith-version>v0.88.0</span></p>
     <h1 class="display">Fail clearly, <em>not loudly.</em></h1>
     <p class="lead">Velith uses <code>Result&lt;T, E&gt;</code> for operations that can fail and <code>Option&lt;T&gt;</code> for values that may be missing. The <code>?</code> operator passes a failure to the caller, and <code>unwrap</code>, <code>expect</code> and <code>panic</code> stop the program with a message that names the file and line.</p>
     <p class="built">Built in Velith. <a href="playground.html">Try these in the playground</a> · <a href="index.html">back to demos</a> · <a href="https://github.com/opencodepers/velith">GitHub</a></p>
 
-    <p class="app-hint">The outputs in this guide are real outputs from the Wasm build used by this site. On a native build, <code>parse_int</code> and <code>parse_float</code> errors also include the rejected text, for example <code>invalid integer: nope</code>. Press <strong>Run</strong> on an example to compile the shown program with the browser compiler and print the real Wasm output. Cards 07 to 11 cover the v0.86 private fields and methods and stdlib helpers and the v0.87 E0338 guard and REPL.</p>
+    <p class="app-hint">The outputs in this guide are real outputs from the Wasm build used by this site. On a native build, <code>parse_int</code> and <code>parse_float</code> errors also include the rejected text, for example <code>invalid integer: nope</code>. Press <strong>Run</strong> on an example to compile the shown program with the browser compiler and print the real Wasm output. Cards 07 to 12 cover the v0.86 private fields and methods and stdlib helpers, the v0.87 E0338 guard and REPL, and the v0.88 E0339 same-scope shadow diagnostic and REPL persistence.</p>
 
     <div class="tool-grid app-layout">
       <section class="tool-card Box" aria-labelledby="ex1-title" data-vc="card">
@@ -396,9 +396,33 @@ fn main() {
         <p class="app-hint">Full error rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/16-error-handling.md">spec chapter 16</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/49-chain-induction-int-laws-text-helpers-e0338-and-repl.md">spec chapter 49</a>.</p>
       </section>
 
+      <section class="tool-card Box" aria-labelledby="ex9b-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="ex9b-title" data-vc="badge" data-variant="neutral">10 / Same-scope immutable shadow</span>
+          <span class="meta Text text-small color-fg-muted">v0.88 · E0339</span>
+        </div>
+        <p>Since v0.88 a <code>let</code> or <code>var</code> declaration in the same scope that shadows an immutable binding is <code>E0339</code>. The checker runs before both back ends, so C and Wasm print the same message and help line. Shadowing in an inner block is still allowed, and a <code>var</code> in the same scope keeps the earlier behaviour:</p>
+        <pre class="code-block"><code id="ex9b-source">fn main() {
+    let x = 1
+    let x = 2
+    print(x)
+}</code></pre>
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="ex9b-run" type="button" data-run data-source="ex9b-source" data-output="ex9b-output" data-status="ex9b-status" data-entry="main.vel" data-vc="button" data-variant="primary">Run E0339 example</button>
+        </div>
+        <p id="ex9b-status" class="label app-meta" role="status" aria-live="polite">Ready. Press Run to compile this example.</p>
+        <pre class="code-block" aria-label="E0339 real diagnostic"><code id="ex9b-output" aria-live="polite">error[E0339]: let binding `x` shadows an immutable binding `x` in the same scope
+ --&gt; main.vel:3:9
+  |
+3 |     let x = 2
+  |         ^
+  = help: use a new name, for example `x2`, or declare `var x` and assign to it</code></pre>
+        <p class="app-hint">Full error rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/16-error-handling.md">spec chapter 16</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md">spec chapter 50</a>.</p>
+      </section>
+
       <section class="tool-card Box" aria-labelledby="ex10-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="ex10-title" data-vc="badge" data-variant="neutral">10 / std::text and std::time helpers</span>
+          <span class="label Label Label--secondary" id="ex10-title" data-vc="badge" data-variant="neutral">11 / std::text and std::time helpers</span>
           <span class="meta Text text-small color-fg-muted">v0.86 and v0.87</span>
         </div>
         <p><code>std::text</code> adds <code>split_words</code>, <code>indent_lines</code> and <code>count_occurrences</code> in v0.86, plus <code>starts_with</code>, <code>ends_with</code> and <code>replace_all</code> in v0.87. <code>std::time</code> adds <code>iso_datetime</code>, <code>days_from_iso</code> and <code>weekday_name</code> in v0.86. All of them are pure functions that run on C and Wasm:</p>
@@ -439,29 +463,54 @@ Thursday
 
       <section class="tool-card Box" aria-labelledby="ex11-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="ex11-title" data-vc="badge" data-variant="neutral">11 / velith repl</span>
-          <span class="meta Text text-small color-fg-muted">v0.87 · line-based REPL</span>
+          <span class="label Label Label--secondary" id="ex11-title" data-vc="badge" data-variant="neutral">12 / velith repl and v0.88 persistence</span>
+          <span class="meta Text text-small color-fg-muted">v0.87 and v0.88 · line-based REPL</span>
         </div>
-        <p><code>velith repl [--wasm]</code> is a line-based read-eval-print loop. It stores top-level definitions and <code>let</code>/<code>var</code> bindings, prints expression values, and runs on native by default or Wasm with <code>--wasm</code>. Commands are <code>:help</code>, <code>:reset</code>, <code>:show</code> and <code>:quit</code>.</p>
-        <pre class="code-block" aria-label="Real captured REPL output"><code>REPL commands:
+        <p><code>velith repl [--wasm]</code> is a line-based read-eval-print loop. It stores top-level definitions and <code>let</code>/<code>var</code> bindings, prints expression values, and runs on native by default or Wasm with <code>--wasm</code>. Commands are <code>:help</code>, <code>:reset</code>, <code>:show</code>, <code>:quit</code>, and since v0.88 <code>:history</code>, <code>:save [path]</code> and <code>:load [path]</code>. Real <code>:help</code> output from the v0.88.0 compiler:</p>
+        <pre class="code-block" aria-label="Real captured REPL help output"><code>REPL commands:
   :help    show this help
   :quit    leave the REPL (also :exit)
   :reset   forget stored definitions and bindings
   :show    print the stored source
+  :history print earlier input lines from the persistent history file
+  :save [path]  save definitions and bindings (default .velith-repl-session.json)
+  :load [path]  replace definitions and bindings from a saved session
 Other lines:
   fn / struct / enum / import / pub declarations are stored for later lines
   let / var declarations are stored and reused
   any other line is evaluated as an expression; its value is printed
 Back ends:
   native by default; start with `velith repl --wasm` for the Wasm back end
+Persistence (v0.88):
+  history is stored in ~/.velith_repl_history, or VELITH_REPL_HISTORY if set
+  :save writes JSON session text; :load validates it with the normal checker
 Limits:
   one-line definitions work; multiline { ... } definitions are collected
-  until braces balance; local file imports resolve from the current folder
-15
-fn add1(n: Int) -&gt; Int { return n + 1 }
-let base = 10</code></pre>
-        <p class="app-hint">Real captured run of <code>node compiler/src/cli.ts repl</code> with piped input <code>:help</code>, <code>fn add1(n: Int) -&gt; Int { return n + 1 }</code>, <code>let base = 10</code>, <code>base + add1(4)</code> and <code>:show</code>. A second run with <code>--wasm</code> on <code>let base = 10</code> and <code>base + 1</code> printed <code>11</code>.</p>
-        <p><strong>Limits, said plainly:</strong> this is a simple line-oriented REPL, not a full incremental compiler. It has no command history, no completion, no syntax highlighting and no readline editing beyond the host terminal. Proof checking is not run inside the REPL (<code>velith prove</code> handles proofs). The browser playground does not include the REPL or a proof panel.</p>
+  until braces balance; local file imports resolve from the current folder</code></pre>
+        <p><strong>Persistent history and sessions (v0.88):</strong> input lines are stored in <code>~/.velith_repl_history</code> (or <code>VELITH_REPL_HISTORY</code>). <code>:history</code> prints numbered entries, <code>:save</code> writes JSON to <code>.velith-repl-session.json</code> (or the given path), and <code>:load</code> replaces the session after the normal checker accepts it. These are real captured runs of <code>node compiler/src/cli.ts repl</code> in a folder with <code>VELITH_REPL_HISTORY</code> set:</p>
+        <p class="app-meta">First run: define, evaluate, <code>:save</code> and <code>:history</code></p>
+        <pre class="code-block" aria-label="Real captured REPL save and history output"><code>11
+Saved 1 definition(s) and 1 binding(s) to /tmp/velith-repl-demo/.velith-repl-session.json
+1 fn double(n: Int) -&gt; Int { return n * 2 }
+2 let base = 5
+3 base + double(3)
+4 :save
+5 :history</code></pre>
+        <pre class="code-block" aria-label="Saved REPL session JSON"><code>{"defs":["fn double(n: Int) -&gt; Int { return n * 2 }"],"bindings":["let base = 5"]}</code></pre>
+        <p class="app-meta">Second run (new process): <code>:load</code>, evaluate with the restored definition and binding, then <code>:history</code></p>
+        <pre class="code-block" aria-label="Real captured REPL load and history output"><code>Loaded 1 definition(s) and 1 binding(s) from /tmp/velith-repl-demo/.velith-repl-session.json
+13
+1 fn double(n: Int) -&gt; Int { return n * 2 }
+2 let base = 5
+3 base + double(3)
+4 :save
+5 :history
+6 :quit
+7 :load
+8 base + double(4)
+9 :history</code></pre>
+        <p class="app-hint">Piped input for the first run was <code>fn double(n: Int) -&gt; Int { return n * 2 }</code>, <code>let base = 5</code>, <code>base + double(3)</code>, <code>:save</code>, <code>:history</code>, <code>:quit</code>. The second run sent <code>:load</code>, <code>base + double(4)</code>, <code>:history</code>, <code>:quit</code>. The history file lists the same nine input lines as JSON text. Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md">spec chapter 50</a>.</p>
+        <p><strong>Limits, said plainly:</strong> this is a simple line-oriented REPL, not a full incremental compiler. Persistent history and sessions are plain local JSON, not encrypted; a session stores source text, not compiled state, and <code>:load</code> replaces the session instead of merging. It has no completion, no syntax highlighting and no readline editing beyond the host terminal. Proof checking is not run inside the REPL (<code>velith prove</code> handles proofs). The browser playground does not include the REPL or a proof panel.</p>
       </section>
     </div>
 

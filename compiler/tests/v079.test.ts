@@ -296,6 +296,6 @@ test("v0.82.0 spec, decisions, docs, built data and version are wired", () => {
   assert.ok(read("scripts/install.sh").includes("0.88.0") && read("scripts/install.ps1").includes("0.88.0"));
   assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.88.0"));
   for (const page of ["docs/studio.html", "docs/start.html", "docs/studio-gallery.html"])
-    assert.ok(read(page).includes("0.87.0"), page + " is at 0.87.0");
+    assert.ok(read(page).includes("0.88.0"), page + " is at 0.88.0");
   assert.ok(gallery().version === "0.88.0" && gallery().entryCount === 4, "studio gallery renders generated 0.88.0 data with four scenes");
 });
