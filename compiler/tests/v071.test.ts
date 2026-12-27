@@ -557,7 +557,7 @@ test("v0.71 spec, decisions, benchmark docs, built data and release notes are wi
   const bench = read("docs/benchmarks.html");
   for (const needle of ["bench_timeline.mjs", "benchmarks/timeline.vel", "1.82x", "1.83x", "480,000"]) assert.ok(bench.includes(needle), `benchmarks page contains ${needle}`);
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.87.0"') && built.includes('"entryCount": 34'), "built data is 0.85.0 with 32 entries");
+  assert.ok(built.includes('"version": "0.87.0"') && built.includes('"entryCount": 34'), "built data is 0.87.0 with 32 entries");
   assert.ok(built.includes('"id": "anim"') && built.includes("10,000") && built.includes("sample_track_batch"));
   for (const idx of ["docs/spec/README.md", "docs/docs/spec/README.md"]) {
     assert.ok(read(idx).includes("Timeline animation in v0.71.0") && read(idx).includes("[41-animation.md](41-animation.md)"), `${idx} row updated`);

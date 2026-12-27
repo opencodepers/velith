@@ -125,10 +125,10 @@ test("v0.51 shared tokens, mail queue, audit log, sessions, admin 2FA reset and 
     "local and editable by whoever has the file",
     "not tamper-evident",
     "122 checks",
-    "v0.85.0",
+    "v0.87.0",
     "stack-mobile",
     'data-label="Area"',
-    'data-label="Protected now (v0.85.0)"',
+    'data-label="Protected now (v0.87.0)"',
     'data-label="Still not"',
   ]) {
     assert.ok(ops.includes(needle), `docs/ops.html contains ${needle}`);
@@ -142,11 +142,11 @@ test("v0.51 shared tokens, mail queue, audit log, sessions, admin 2FA reset and 
     assert.ok(tdCount > 0 && tdCount === labelCount, `ops table labels every body cell (${labelCount}/${tdCount})`);
   }
   const authPage = read("docs/auth.html");
-  for (const needle of ["/admin/audit", "/admin/2fa-reset", "/account/sessions", "tokens.json", "ops.html", "not tamper-evident", "v0.85.0"]) {
+  for (const needle of ["/admin/audit", "/admin/2fa-reset", "/account/sessions", "tokens.json", "ops.html", "not tamper-evident", "v0.87.0"]) {
     assert.ok(authPage.includes(needle), `docs/auth.html contains ${needle}`);
   }
   const emailPage = read("docs/email.html");
-  for (const needle of ["mailq.json", "tokens.json", "/admin/2fa-reset", "/account/sessions", "ops.html", "not tamper-evident", "v0.85.0"]) {
+  for (const needle of ["mailq.json", "tokens.json", "/admin/2fa-reset", "/account/sessions", "ops.html", "not tamper-evident", "v0.87.0"]) {
     assert.ok(emailPage.includes(needle), `docs/email.html contains ${needle}`);
   }
 
@@ -187,7 +187,7 @@ test("v0.51 shared tokens, mail queue, audit log, sessions, admin 2FA reset and 
   assert.equal(pkg.version, "0.87.0");
   assert.equal(pkg.scripts["test:ops"], "node ../scripts/test_ops.mjs");
   assert.ok(pkg.scripts.test.includes("test_ops.mjs"), "npm test includes test_ops.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.87.0"'), "driver VERSION is 0.85.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.87.0"'), "driver VERSION is 0.87.0");
   assert.ok(read("editors/vscode/package.json").includes('"version": "0.87.0"'));
   assert.ok(read("scripts/install.sh").includes("0.87.0"));
   assert.ok(read("scripts/install.ps1").includes("0.87.0"));
@@ -209,5 +209,5 @@ test("v0.51 shared tokens, mail queue, audit log, sessions, admin 2FA reset and 
   for (const d of ["D-0079", "D-0080", "D-0081", "D-0082"]) {
     assert.ok(read("DECISIONS.md").includes(`## ${d}:`), `DECISIONS records ${d}`);
   }
-  assert.ok(read("docs/built-data.js").includes("0.87.0"), "built-data version is 0.85.0");
-  assert.ok(read("docs/start.html").includes("v0.85.0"), "start page is v0.85.0");});
+  assert.ok(read("docs/built-data.js").includes("0.87.0"), "built-data version is 0.87.0");
+  assert.ok(read("docs/start.html").includes("v0.87.0"), "start page is v0.87.0");});

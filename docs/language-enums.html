@@ -40,7 +40,7 @@
 
   <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap" data-vc="breadcrumb"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Enums and match.</li></ol></nav>
-    <p class="kicker Text text-small color-fg-muted">Guide / Language · <span data-velith-version>v0.85.0</span></p>
+    <p class="kicker Text text-small color-fg-muted">Guide / Language · <span data-velith-version>v0.87.0</span></p>
     <h1 class="display">Enums that nest, <em>matches that close.</em></h1>
     <p class="lead">Velith v0.82 adds recursive enums, direct and mutual, and v0.83 adds <code>_</code> wildcards at any depth, nested payload patterns and <code>if</code> guards on both the C and WebAssembly back ends. A <code>match</code> must cover every value with unguarded arms: the compiler checks missing nested cases, the wrong enum, the binding count, duplicate bindings and the type of every guard and arm.</p>
     <p class="built">Built in Velith. <a href="playground.html?preset=treefold&amp;run=1">Run treefold.vel in the playground</a> · <a href="learn.html">Learn Velith</a> · <a href="language-v019.html">Language v0.19</a> · <a href="index.html">back to demos</a> · <a href="https://github.com/opencodepers/velith">GitHub</a></p>
@@ -160,7 +160,7 @@ fn main() {
 
       <section class="tool-card Box" aria-labelledby="en4-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en4-title" data-vc="badge" data-variant="neutral">04 / What the completeness check catches</span><span class="meta Text text-small color-fg-muted">E0322 · E0301</span></div>
-        <p><code>match</code> is checked for completeness over its unguarded arms. Each pattern must use the enum of the matched value, each pattern must bind the right number of payload values, and every arm must return one type. The messages and help lines below come from <code>velith check</code> in v0.85.0.</p>
+        <p><code>match</code> is checked for completeness over its unguarded arms. Each pattern must use the enum of the matched value, each pattern must bind the right number of payload values, and every arm must return one type. The messages and help lines below come from <code>velith check</code> in v0.87.0.</p>
         <p><strong>Missing arm (E0322).</strong> A <code>match</code> on <code>Tree</code> that names only <code>Tree::Leaf</code> fails:</p>
         <pre class="code-block" aria-label="Missing arm error"><code>error[E0322]: `match` does not cover `Tree::Node`
  --&gt; missing.vel:4:5
@@ -309,8 +309,8 @@ leaf</code></pre>
       </section>
 
       <section class="tool-card Box" aria-labelledby="en8-title" data-vc="card">
-        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en8-title" data-vc="badge" data-variant="neutral">08 / What the pattern checker catches</span><span class="meta Text text-small color-fg-muted">E0322 · E0315 · E0301</span></div>
-        <p>These messages come from <code>velith check</code> in v0.85.0. Exhaustiveness covers all unguarded arms. A guarded arm never counts toward completeness on its own.</p>
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en8-title" data-vc="badge" data-variant="neutral">08 / What the pattern checker catches</span><span class="meta Text text-small color-fg-muted">E0322 · E0315 · E0301 · E0338</span></div>
+        <p>These messages come from <code>velith check</code> in v0.87.0. Exhaustiveness covers all unguarded arms. A guarded arm never counts toward completeness on its own.</p>
         <p><strong>Missing nested case (E0322).</strong> Covering only <code>Tree::Node(n, Tree::Leaf, _)</code> leaves every node with a non-leaf left child uncovered. The witness names the missing shape:</p>
         <pre class="code-block" aria-label="Missing nested case error"><code>error[E0322]: `match` does not cover `Tree::Node(_, Tree::Node(_, _, _), _)`
  --&gt; missing.vel:3:12
@@ -332,13 +332,13 @@ leaf</code></pre>
 4 |         Tree::Node(x, Tree::Node(x, _, _), _) =&gt; x,
   |                                  ^
   = help: give each binding a different name</code></pre>
-        <p><strong>Non-Bool guard (E0301).</strong> A guard must have type <code>Bool</code>:</p>
-        <pre class="code-block" aria-label="Non-Bool guard error"><code>error[E0301]: type mismatch: expected `Bool`, found `Int`
- --&gt; badguard.vel:4:32
+        <p><strong>Non-Bool guard (E0338).</strong> A guard must have type <code>Bool</code>. Since v0.87 the checker names this case with its own code and help line:</p>
+        <pre class="code-block" aria-label="Non-Bool guard error"><code>error[E0338]: match guard must be `Bool`, found `Int`
+ --&gt; badguard.vel:6:32
   |
-4 |         Tree::Node(n, _, _) if n =&gt; n,
+6 |         Tree::Node(n, _, _) if n =&gt; n,
   |                                ^
-  = help: a match guard must be `Bool`</code></pre>
+  = help: write a Bool condition after `if`, for example `if n &gt; 0`</code></pre>
         <p>An arm already covered by earlier unguarded arms is E0322 too: after a <code>_</code> arm, the next arm reports <code>arm is unreachable: an earlier `_` arm already covers every value</code>; after an earlier nested pattern, it reports <code>arm is unreachable: pattern `Tree::Node(_, Tree::Leaf, _)` is already covered by earlier arms</code>.</p>
       </section>
 
@@ -352,12 +352,20 @@ leaf</code></pre>
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en10-title" data-vc="badge" data-variant="neutral">10 / Honest limits</span><span class="meta Text text-small color-fg-muted">what is not decided statically</span></div>
         <p><strong>Guard reachability is not decided statically.</strong> The checker does not evaluate guard conditions. A guarded arm never makes a later arm unreachable on its own, and an identical unguarded arm after a guarded one is accepted. An arm reachable only when a guard fails is not reported unreachable.</p>
         <p>Other limits of enum values in v0.83: they cannot be compared with <code>==</code> or printed with <code>print</code> directly (use <code>match</code>), and a <code>match</code> value needs a known enum type, so annotate the variable or the function return type when the type would otherwise be inferred. The proof bridge rejects guarded arms with <code>P013</code> and still needs simple, unguarded <code>Tree::Leaf</code> and <code>Tree::Node</code> arms.</p>
-        <p><strong>Number and recursion limits (v0.84):</strong> <code>Int</code> arithmetic is always checked on C and Wasm (<code>E0330</code> overflow, <code>E0331</code> division/remainder by zero; no wrapping fast mode), and recursion stops at <strong>4096 active user calls including <code>main</code></strong> with <code>E0332</code> naming that limit, instead of a segfault or a textless trap. Measured boundary: <code>rec(4094)</code> passes and <code>rec(4095)</code> fails on both back ends; unguarded crashes measured 6825 Wasm frames max (6826 fails) and about 523,815 native C frames in this VM. Proofs remain mathematical: a sorted-list theorem and general enum induction are not proved, no Mac, hardware GPU or physical phone verification was done, and browser/macOS stack depth is unmeasured. Full rules: <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/46-checked-integers-recursion-and-int-induction.md">spec chapter 46</a>.</p>
+        <p><strong>Number and recursion limits (v0.84, updated in v0.87):</strong> <code>Int</code> arithmetic is always checked on C and Wasm (<code>E0330</code> overflow, <code>E0331</code> division/remainder by zero; no wrapping fast mode), and recursion stops at <strong>4096 active user calls including <code>main</code></strong> with <code>E0332</code> naming that limit, instead of a segfault or a textless trap. Measured boundary: <code>rec(4094)</code> passes and <code>rec(4095)</code> fails on both back ends; unguarded crashes measured 6825 Wasm frames max (6826 fails) and about 523,815 native C frames in this VM. Proofs remain mathematical: v0.85 checks the <code>sorted</code> predicate, v0.86 proves the Int multiplication laws and v0.87 adds the fixed <code>Chain</code> subset (<code>chain_induction</code> and <code>wide_chain_len_append</code>), but general enum induction is still open. No Mac, hardware GPU or physical phone verification was done, and browser/macOS stack depth is unmeasured. Full rules: <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/46-checked-integers-recursion-and-int-induction.md">spec chapter 46</a>.</p>
         <p class="app-hint">Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md">spec 02 syntax</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md">spec 03 types</a>. The proof atlas records the compiled-enum Tree proofs and the P013 bridge on <a href="proofs.html">proofs.html</a>; the earlier language guide is <a href="language-v019.html">language-v019.html</a>.</p>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="en11-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en11-title" data-vc="badge" data-variant="neutral">11 / v0.86 and v0.87 additions</span><span class="meta Text text-small color-fg-muted">checked on C and Wasm</span></div>
+        <p><strong>Visibility and stdlib in v0.86:</strong> <code>pub</code> on struct fields and methods is checked end to end on C and Wasm with named <code>E0336</code> (private field) and <code>E0337</code> (private method). A struct or type with at least one <code>pub</code> field or method exports only the <code>pub</code> members; with none it keeps the v0.85 all-visible rule. <code>std::text</code> adds <code>split_words</code>, <code>indent_lines</code> and <code>count_occurrences</code>; <code>std::time</code> adds <code>iso_datetime</code>, <code>days_from_iso</code> and <code>weekday_name</code>.</p>
+        <p><strong>Proof and language work in v0.87:</strong> <code>chain_induction</code> proves <code>wide_chain_len_append</code> on the fixed <code>Chain</code> type (<code>End | Link(Int, Chain)</code>), with <code>clen</code> and <code>cappend</code> and the P013 Chain bridge; five more Int laws are checked; <code>std::text</code> adds <code>starts_with</code>, <code>ends_with</code> and <code>replace_all</code>. A non-Bool match guard is <code>E0338</code>. <code>velith repl [--wasm]</code> is a line-based REPL with stored definitions and bindings, expression auto-print, and <code>:help</code>, <code>:reset</code>, <code>:show</code> and <code>:quit</code>.</p>
+        <p><strong>Limits, said plainly:</strong> general enum induction is still open. <code>Chain</code> is one fixed enum shape; there is no user-declared proof enum and no generic <code>enum_induction</code> rule. The REPL has no command history, no completion, no syntax highlighting and no proof checking inside the REPL (<code>velith prove</code> handles proofs).</p>
+        <p class="app-hint">Full rules: <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md">spec chapter 48 (v0.86)</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/49-chain-induction-int-laws-text-helpers-e0338-and-repl.md">spec chapter 49 (v0.87)</a>. Proofs are on <a href="proofs.html">proofs.html</a>; runnable error, private member and helper examples are on <a href="errors.html">errors.html</a>.</p>
       </section>
     </div>
 
-    <p class="app-hint">Outputs on this page come from the v0.85.0 compiler runs of <code>examples/treefold.vel</code> and the examples in this guide on native C and WebAssembly. Each Run button compiles the source shown with the same browser compiler bundle and Wasm loader as the playground, then prints the real output and status in labelled polite regions. Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md">spec 02</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md">03</a>.</p>
+    <p class="app-hint">Outputs on this page come from the v0.87.0 compiler runs of <code>examples/treefold.vel</code> and the examples in this guide on native C and WebAssembly. Each Run button compiles the source shown with the same browser compiler bundle and Wasm loader as the playground, then prints the real output and status in labelled polite regions. Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md">spec 02</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md">03</a>.</p>
 
     <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="index.html">Demos</a> · <a href="learn.html">Learn</a> · <a href="language-v019.html">Language v0.19</a> · <a href="playground.html?preset=treefold&amp;run=1">Playground</a> · <a href="design-system.html#keyboard-map">Keyboard map</a> · <a href="https://github.com/opencodepers/velith">Source</a></span><span class="foot-ext"><a href="https://openhunts.com" target="_blank" rel="noopener noreferrer" title="OpenHunts Club"><img alt="OpenHunts Club Member" height="105" src="https://cdn.openhunts.com/badges/club.webp" width="486"></a></span></footer>
   </main>

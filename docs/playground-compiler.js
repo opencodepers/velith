@@ -14914,7 +14914,8 @@ fn binary_ty(t: Sexp, wa: String, wb: String, result: String, vars: List<VarBind
 }
 
 fn proof_type_ok(ty: String) -> Bool {
-    return ty == "Nat" || ty == "List<Nat>" || ty == "Bool" || ty == "Int" || ty == "Tree" || ty == "Chain"
+    return ty == "Nat" || ty == "List<Nat>" || ty == "Bool" || ty == "Int" || ty == "Tree" ||
+        ty == "Chain"
 }
 
 fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {

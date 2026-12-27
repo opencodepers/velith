@@ -220,7 +220,7 @@ const VENDOR_FILES = [
   "LICENSE.primer-primitives", "LICENSE.primer-css", "LICENSE.primer-view-components", "octicons/LICENSE", "README.md",
 ];
 const VENDOR_VERSIONS = { primitives: "11.10.1", css: "22.3.5", viewComponents: "0.54.0", octicons: "19.44.0" };
-const SITE_RELEASE = "0.85.0";
+const SITE_RELEASE = "0.87.0";
 const HOME_PALETTE = ["#08090B", "#17191E", "#292D34", "#B9BEC8", "#F1F3F7", "#FF5C9A"];
 const ALLOWED_SITE_HEX = new Set([
   ...HOME_PALETTE, "#E9E6DE",
@@ -674,7 +674,7 @@ ok(treefoldText.includes("enum Tree") && treefoldText.includes("Node(Int, Tree, 
 const enumPage = fs.readFileSync(path.join(docs, "language-enums.html"), "utf8");
 ok(enumPage.includes("data-velith-version") && enumPage.includes("enum Shape") && enumPage.includes("enum Tree") && enumPage.includes("enum A {") && enumPage.includes("Node(Int, Tree, Tree)"), "docs/language-enums.html", "enums guide is missing the plain, recursive or mutual enum examples");
 ok(enumPage.includes("tree size 4 fold 10 mirrored fold 10") && enumPage.includes("examples/treefold.vel") && enumPage.includes("tree_mirror") && enumPage.includes("id=\"enum-source\""), "docs/language-enums.html", "enums guide does not show the real treefold.vel program and output");
-for (const needle of ["E0322", "E0301", "E0315", "`match` does not cover `Tree::Node`", "pattern `Colour::Red` does not match an enum of type `Tree`", "pattern `Tree::Node` needs 3 bindings, but 2 were given", "type mismatch: expected `Int`, found `String`", "all arms of a `match` must have the same type", "`match` does not cover `Tree::Node(_, Tree::Node(_, _, _), _)`", "binding `x` is given more than once", "type mismatch: expected `Bool`, found `Int`", "a match guard must be `Bool`", "panic: no match arm matched", "Guard reachability is not decided statically.", "wildcards", "nested payload patterns", "Pattern if cond", "P013", "4096 active user calls", "E0330", "E0332"]) {
+for (const needle of ["E0322", "E0301", "E0315", "`match` does not cover `Tree::Node`", "pattern `Colour::Red` does not match an enum of type `Tree`", "pattern `Tree::Node` needs 3 bindings, but 2 were given", "type mismatch: expected `Int`, found `String`", "all arms of a `match` must have the same type", "`match` does not cover `Tree::Node(_, Tree::Node(_, _, _), _)`", "binding `x` is given more than once", "E0338", "match guard must be `Bool`, found `Int`", "write a Bool condition after `if`, for example `if n &gt; 0`", "panic: no match arm matched", "Guard reachability is not decided statically.", "wildcards", "nested payload patterns", "Pattern if cond", "P013", "4096 active user calls", "E0330", "E0332"]) {
   ok(enumPage.includes(needle), "docs/language-enums.html", "enums guide is missing the real pattern error text or limit: " + needle);
 }
 ok(!enumPage.includes("Guards, nested patterns and <code>_</code> wildcards are not supported yet.") && !/not supported yet/i.test(enumPage), "docs/language-enums.html", "enums guide still carries the stale not-supported limits text");
@@ -699,18 +699,29 @@ vm.createContext(runnableCtx);
 vm.runInContext(fs.readFileSync(path.join(docs, "playground-compiler.js"), "utf8"), runnableCtx, { filename: "playground-compiler.js" });
 vm.runInContext(fs.readFileSync(path.join(docs, "runnable.js"), "utf8"), runnableCtx, { filename: "runnable.js" });
 const runnableJs = fs.readFileSync(path.join(docs, "runnable.js"), "utf8");
-ok(runnableJs.includes("compileProject") && runnableJs.includes("instantiate") && runnableJs.includes("formatCompileError") && runnableJs.includes("data-run"), "docs/runnable.js", "shared runner is not wired to the real compiler, Wasm loader and Run buttons");
+ok(runnableJs.includes("compileProject") && runnableJs.includes("instantiate") && runnableJs.includes("formatCompileError") && runnableJs.includes("data-run") && runnableJs.includes("data-files"), "docs/runnable.js", "shared runner is not wired to the real compiler, Wasm loader, extra files and Run buttons");
 const badExample = runnableCtx.VelithPlayground.compileProject([{ name: "main.vel", source: 'fn main() {\n  let x: Int = "no"\n}' }], "main.vel");
 const badMessage = runnableCtx.VelithRunnable.formatCompileError(badExample, "main.vel");
 ok(badExample.ok === false && badMessage.short.includes("Compile failed") && badMessage.short.includes("E0301") && badMessage.short.includes("main.vel:2"), "docs/runnable.js", "compile error message does not name the error code and line: " + badMessage.short);
 ok(badMessage.text.includes("error[E0301]"), "docs/runnable.js", "compile error output does not include the full compiler diagnostic");
-for (const { name, count } of [{ name: "errors.html", count: 6 }, { name: "language-v019.html", count: 5 }, { name: "language-enums.html", count: 3 }]) {
+// Every Run button on every docs page compiles the shown project with the
+// shipped browser bundle. Success examples must print the shown output and
+// compile-error examples must show the exact real diagnostic text. There is no
+// fixed page list: any page that adds data-run is covered automatically.
+const runnableExpected = { "errors.html": 11, "language-v019.html": 5, "language-enums.html": 3 };
+let runnablePages = 0, runnableButtons = 0, runnableCompileErrors = 0;
+for (const name of files) {
   const html = fs.readFileSync(path.join(docs, name), "utf8");
+  const buttons = [...html.matchAll(/<button\b[^>]*\bdata-run\b[^>]*>/g)].map((m) => m[0]);
+  if (!buttons.length) continue;
+  runnablePages++;
+  runnableButtons += buttons.length;
   for (const script of ["playground-compiler.js", "velith.js", "runnable.js"]) {
     ok(new RegExp('<script src="' + script.replace(/\./g, "\\.") + '"></script>').test(html), name, "runnable guide does not load " + script);
   }
-  const buttons = [...html.matchAll(/<button\b[^>]*\bdata-run\b[^>]*>/g)].map((m) => m[0]);
-  ok(buttons.length === count, name, `expected ${count} Run buttons, found ${buttons.length}`);
+  if (Object.prototype.hasOwnProperty.call(runnableExpected, name)) {
+    ok(buttons.length === runnableExpected[name], name, `expected ${runnableExpected[name]} Run buttons, found ${buttons.length}`);
+  }
   for (const tag of buttons) {
     const attr = (key) => {
       const m = new RegExp("\\b" + key + '="([^"]+)"').exec(tag);
@@ -734,21 +745,37 @@ for (const { name, count } of [{ name: "errors.html", count: 6 }, { name: "langu
     if (!sourceMatch || !outputMatch) continue;
     const source = decodeHtmlText(sourceMatch[1]);
     const shown = decodeHtmlText(outputMatch[1]);
-    const result = runnableCtx.VelithPlayground.compileProject([{ name: entry, source }], entry);
-    ok(!!result && result.ok, name, `#${sourceId} does not compile with the shipped browser bundle: ` + (result && (result.message || result.error)));
-    if (!result || !result.ok) continue;
-    const lines = [];
-    let runError = null;
-    try {
-      const program = globalThis.Velith.instantiate(result.wasm, (line) => lines.push(line), {});
-      program.run("main");
-    } catch (e) {
-      runError = e && e.message ? e.message : String(e);
+    const projectFiles = [{ name: entry, source }];
+    for (const pair of (attr("data-files") || "").split(",").filter((p) => p.includes("="))) {
+      const eq = pair.indexOf("=");
+      const fileName = pair.slice(0, eq);
+      const fileId = pair.slice(eq + 1);
+      const fileMatch = new RegExp('<code id="' + fileId + '"[^>]*>([\\s\\S]*?)<\\/code>').exec(html);
+      ok(!!fileMatch, name, `extra source #${fileId} for #${sourceId} is missing`);
+      if (fileMatch) projectFiles.push({ name: fileName, source: decodeHtmlText(fileMatch[1]) });
     }
-    const actual = runError !== null ? runError : lines.join("\n");
+    if (projectFiles.length !== 1 + (attr("data-files") || "").split(",").filter((p) => p.includes("=")).length) continue;
+    const result = runnableCtx.VelithPlayground.compileProject(projectFiles, entry);
+    let actual;
+    if (result && result.ok) {
+      const lines = [];
+      let runError = null;
+      try {
+        const program = globalThis.Velith.instantiate(result.wasm, (line) => lines.push(line), {});
+        program.run("main");
+      } catch (e) {
+        runError = e && e.message ? e.message : String(e);
+      }
+      actual = runError !== null ? runError : lines.join("\n");
+    } else {
+      runnableCompileErrors++;
+      actual = runnableCtx.VelithRunnable.formatCompileError(result, entry).text;
+      ok(!/Internal compiler error/.test(actual), name, `#${sourceId} hit an internal compiler error: ` + actual);
+    }
     ok(actual === shown, name, `shown output for #${outputId} does not match the compiler: shown ${JSON.stringify(shown)}, compiler ${JSON.stringify(actual)}`);
   }
 }
+ok(runnablePages >= 3 && runnableButtons >= 19 && runnableCompileErrors >= 3, "scripts/check_site.mjs", `runnable example sweep found ${runnablePages} page(s), ${runnableButtons} Run button(s) and ${runnableCompileErrors} compile-error example(s)`);
 ok(wideproofText.includes("enum Tree {") && wideproofText.includes("proof wide_tree_size_mirror about tmirror") && wideproofText.includes("fn tmirror(t: Tree) -> Tree") && !wideproofText.includes("wide_tree_model"), "stdlib/wideproof.vel", "Tree proofs are not on the compiled enum and model functions");
 ok(fs.readFileSync(path.join(root, "compiler/src/proof.ts"), "utf8").includes("checkTreeModelBridge") && fs.readFileSync(path.join(root, "compiler/src/proof.ts"), "utf8").includes("Tree model bridge"), "compiler/src/proof.ts", "Tree model bridge check is missing");
 ok(fs.existsSync(path.join(root, "compiler/tests/v082.test.ts")) && fs.readFileSync(path.join(root, "compiler/tests/v082.test.ts"), "utf8").includes("missing arms") && fs.readFileSync(path.join(root, "compiler/tests/v082.test.ts"), "utf8").includes("Tree model bridge rejects drift"), "compiler/tests/v082.test.ts", "v0.82 tests are missing");
@@ -1080,7 +1107,7 @@ const siteFrontage = siteReleaseMatch ? siteReleaseMatch[1] : "";
 const gallerySrc = fs.readFileSync(path.join(docs, "studio-gallery-data.js"), "utf8");
 const galleryVersion = (/["']?version["']?\s*:\s*"([^"]+)"/.exec(gallerySrc) || [])[1];
 ok(siteVersion === SITE_RELEASE, "docs/site-version.js", "version source disagrees with SITE_RELEASE");
-ok(siteFrontage === "0.85.0", "docs/site-version.js", "current site release label must read 0.85.0");
+ok(siteFrontage === "0.87.0", "docs/site-version.js", "current site release label must read 0.87.0");
 ok(/window\.VELITH_SITE_VERSION\s*=/.test(versionSrc), "docs/site-version.js", "version source does not expose VELITH_SITE_VERSION");
 ok(builtData && builtData.version === packageVersion && galleryVersion === packageVersion, "docs/site-version.js", "generated data versions disagree with the compiler package version");
 const homePageHtml = fs.readFileSync(path.join(docs, "index.html"), "utf8");
@@ -1804,8 +1831,8 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// Site frontage is v0.85.0; compiler and docs release is v0.87.0.
-ok(SITE_RELEASE === "0.85.0", "scripts/check_site.mjs", "site release constant is not 0.85.0");
+// Site frontage is v0.87.0; compiler and docs release is v0.87.0.
+ok(SITE_RELEASE === "0.87.0", "scripts/check_site.mjs", "site release constant is not 0.87.0");
 ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.87.0", "compiler/package.json", "compiler version must be 0.87.0 for this release");for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
   ok(text.includes("v0.78.1") || text.includes("0.78.1"), rel, "release notes, spec or docs do not mention site release 0.78.1");
@@ -1893,6 +1920,14 @@ ok(fs.readFileSync(path.join(docs, "docs", "spec", "49-chain-induction-int-laws-
 ok(fs.readFileSync("docs/spec/README.md", "utf8").includes("49-chain-induction-int-laws-text-helpers-e0338-and-repl.md") && fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("49-chain-induction-int-laws-text-helpers-e0338-and-repl.md"), "docs/spec/README.md", "spec index does not list chapter 49");
 ok(readmeText.includes("49-chain-induction-int-laws-text-helpers-e0338-and-repl.md"), "README.md", "README docs list does not link spec 49");
 ok(proofsHtml.includes("v0.87") && proofsHtml.includes("wide_chain_len_append") && proofsHtml.includes("wide_int_mul_sub_distrib") && proofsHtml.includes("23 theorems / 136 steps") && proofsHtml.includes("77 theorems / 539 steps") && proofsHtml.includes("3379") && proofsHtml.includes("221 explanation claims") && proofsHtml.includes("Chain bridge") && proofsHtml.includes("General enum induction is still open"), "docs/proofs.html", "proofs page does not record v0.87 Chain induction and Int laws");
+ok(proofsHtml.includes("chain_induction") && proofsHtml.includes("clen(cappend(end(), end())) == 1") && proofsHtml.includes("49-chain-induction-int-laws-text-helpers-e0338-and-repl.md") && proofsHtml.includes("48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md"), "docs/proofs.html", "proofs page is missing the Chain rule, the P004 counterexample or spec 48/49 links");
+const errorsHtml87 = fs.readFileSync(path.join(docs, "errors.html"), "utf8");
+for (const needle of ["E0336", "E0337", "E0338", "split_words", "indent_lines", "count_occurrences", "starts_with", "ends_with", "replace_all", "iso_datetime", "days_from_iso", "weekday_name", "velith repl", ":help", ":reset", ":show", ":quit", "--wasm", "no command history", "no completion", "no syntax highlighting", "Proof checking is not run inside the REPL", "browser playground does not include the REPL or a proof panel", "48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md", "49-chain-induction-int-laws-text-helpers-e0338-and-repl.md"]) {
+  ok(errorsHtml87.includes(needle), "docs/errors.html", "errors guide is missing v0.86/v0.87 feature or limit text: " + needle);
+}
+for (const needle of ["E0336", "E0337", "E0338", "split_words", "indent_lines", "count_occurrences", "iso_datetime", "days_from_iso", "weekday_name", "starts_with", "ends_with", "replace_all", "chain_induction", "wide_chain_len_append", "velith repl", ":help", ":reset", ":show", ":quit", "--wasm", "general enum induction is still open", "no command history", "no completion", "no syntax highlighting", "no proof checking inside the REPL", "48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md", "49-chain-induction-int-laws-text-helpers-e0338-and-repl.md"]) {
+  ok(enumPage.includes(needle), "docs/language-enums.html", "enums guide is missing v0.86/v0.87 feature or limit text: " + needle);
+}
 const spec38Now87 = fs.readFileSync("docs/spec/38-proofs.md", "utf8");
 ok(spec38Now87 === fs.readFileSync("docs/docs/spec/38-proofs.md", "utf8") && spec38Now87.includes("3379") && spec38Now87.includes("wide_chain_len_append") && spec38Now87.includes("23 theorems / 136 steps") && spec38Now87.includes("77 theorems / 539 steps") && spec38Now87.includes("chain_induction") && spec38Now87.includes("general enum induction is not finished"), "docs/spec/38-proofs.md", "spec 38 or its mirror is missing v0.87 counts or is not byte-identical");
 ok(fs.readFileSync("docs/spec/07-toolchain.md", "utf8").includes("velith repl [--wasm]") && fs.readFileSync("docs/spec/16-error-handling.md", "utf8").includes("E0338") && fs.readFileSync("docs/spec/13-apps-and-stdlib.md", "utf8").includes("text::replace_all"), "docs/spec", "spec chapters 07/13/16 are missing v0.87 REPL, E0338 or text rules");

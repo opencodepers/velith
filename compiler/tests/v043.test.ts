@@ -100,7 +100,7 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
 
   const servePage = read("docs/serve.html");
   for (const needle of [
-    "v0.85.0",
+    "v0.87.0",
     "velith serve . --port 8443 --tls --gzip",
     "--no-index",
     "--cors",
@@ -130,7 +130,7 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
     assert.ok(read(rel).includes("serve.html"), `${rel} links serve.html`);
   }
   const hs = read("docs/https-server.html");
-  assert.ok(hs.includes("v0.85.0"), "https-server page is v0.48.0");
+  assert.ok(hs.includes("v0.87.0"), "https-server page is v0.48.0");
   assert.ok(hs.includes("Keep-alive is the default now"), "https-server page explains keep-alive");
   assert.ok(!hs.includes("one request per connection, blocking connections"), "https-server page no longer says one request per connection");
 
@@ -190,7 +190,7 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
   const builtData = read("docs/built-data.js");
   assert.ok(builtData.includes("0.87.0"), "built-data.js version is 0.48.0");
   const start = read("docs/start.html");
-  assert.ok(start.includes("v0.85.0"), "start page is v0.48.0");
+  assert.ok(start.includes("v0.87.0"), "start page is v0.48.0");
 
   // The CLI rejects the Wasm target for serve with E0401.
   const serveWasm = spawnSync(process.execPath, ["compiler/src/cli.ts", "serve", "--wasm", root], { cwd: root, encoding: "utf8", timeout: 15000 });

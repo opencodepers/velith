@@ -45,7 +45,7 @@ test("v0.82.0 four real Velith scenes compile to separate Wasm and are listed in
   assert.ok(orbit.includes("Slow orbit") && orbit.includes("orbit_ang = tc * 0.785398 + blend_f * 1.10") && orbit.includes("web::record_stop(c, \"studio-orbit-loop.webm\")"));
   assert.ok(rain.includes("gl_PointSize = clamp(a_meta.x * u_px * 2.2") && ember.includes("gl_PointSize = clamp(a_meta.x * u_px /") && read("demos/studio.vel").includes("abs(p.x) * 1.9 + abs(p.y)"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.87.0"') && built.includes('"entryCount": 34'), "built data is 0.85.0 with 34 entries");
+  assert.ok(built.includes('"version": "0.87.0"') && built.includes('"entryCount": 34'), "built data is 0.87.0 with 34 entries");
   for (const name of ["studio.wasm", "studio_rain.wasm", "studio_ember.wasm", "studio_orbit.wasm", "demos/studio_rain.vel", "demos/studio_ember.vel", "demos/studio_orbit.vel"])
     assert.ok(built.includes(name), "built data lists " + name);
 });
@@ -211,7 +211,7 @@ test("v0.82.0 spec, decisions, docs and version are wired", () => {
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"));
   assert.ok(read("TASKS.md").includes("## Release v0.79.0 Scenes as code you can change"));
   assert.ok(read("docs/index.html").includes("cold night rain") && read("docs/index.html").includes("WebM"));
-  assert.ok(read("docs/start.html").includes("v0.85.0"));
+  assert.ok(read("docs/start.html").includes("v0.87.0"));
   const built = read("docs/built-data.js");
   assert.ok(built.includes('"version": "0.87.0"') && built.includes('"entryCount": 34'));
   assert.equal(JSON.parse(read("compiler/package.json")).version, "0.87.0");

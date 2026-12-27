@@ -1,8 +1,9 @@
-// Shared Run buttons for docs guides (v0.82).
-// Each button has data-run, data-source, data-output, data-status and an
-// optional data-entry (default main.vel). The shown source is compiled with the
-// real browser compiler bundle, run with the Wasm loader, and its output is
-// printed in the labelled polite region on the page.
+// Shared Run buttons for docs guides (v0.82, multi-file and compile errors v0.87).
+// Each button has data-run, data-source, data-output, data-status, an optional
+// data-entry (default main.vel) and optional data-files (comma-separated
+// name=id pairs for other project files). The shown source is compiled with the
+// real browser compiler bundle, run with the Wasm loader, and its output (or
+// full compile diagnostic) is printed in the labelled polite region on the page.
 (function () {
   function formatCompileError(result, entry) {
     var diag = result && result.diagnostics && result.diagnostics[0];
@@ -28,8 +29,17 @@
       var statusEl = document.getElementById(btn.getAttribute("data-status"));
       var outputEl = document.getElementById(btn.getAttribute("data-output"));
       var entry = btn.getAttribute("data-entry") || "main.vel";
+      var files = [{ name: entry, source: sourceEl.textContent }];
+      var extra = (btn.getAttribute("data-files") || "").split(",").filter(function (pair) { return pair.indexOf("=") > 0; });
+      var missingFile = false;
+      extra.forEach(function (pair) {
+        var eq = pair.indexOf("=");
+        var fileEl = document.getElementById(pair.slice(eq + 1));
+        if (!fileEl) { missingFile = true; return; }
+        files.push({ name: pair.slice(0, eq), source: fileEl.textContent });
+      });
       var wasm = null;
-      if (!sourceEl || !statusEl || !outputEl) return;
+      if (!sourceEl || !statusEl || !outputEl || missingFile) return;
       if (!ready) {
         statusEl.textContent = "The browser compiler did not load. Reload the page to try again.";
         btn.disabled = true;
@@ -42,7 +52,7 @@
         };
         if (!wasm) {
           statusEl.textContent = "Compiling with the browser compiler...";
-          var result = compiler.compileProject([{ name: entry, source: sourceEl.textContent }], entry);
+          var result = compiler.compileProject(files, entry);
           if (!result || !result.ok || !result.wasm) {
             var problem = formatCompileError(result, entry);
             statusEl.textContent = problem.short;

@@ -295,7 +295,7 @@ test("v0.71 spec chapter 41, mirrors, decisions and release notes are wired", ()
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)") && read("PROGRESS.md").includes("anim.html"));
   assert.ok(read("TASKS.md").includes("Release v0.82.0") && read("TASKS.md").includes("stdlib/timeline.vel"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.87.0"') && built.includes('"entryCount": 34'), "built data is version 0.85.0 with 31 entries");
+  assert.ok(built.includes('"version": "0.87.0"') && built.includes('"entryCount": 34'), "built data is version 0.87.0 with 31 entries");
   assert.ok(built.includes('"id": "anim"') && built.includes("stdlib/timeline.vel"), "built data lists the animation demo and module");
 });
 
