@@ -118,7 +118,7 @@ test("v0.63 workspace symbols, quick fixes, inlay hints, VS Code providers and d
   // editors page examples and honest open list
   const editors = read("docs/editors.html");
   for (const needle of [
-    "v0.85.0",
+    "v0.87.0",
     "workspace/symbol",
     "textDocument/codeAction",
     "textDocument/inlayHint",
@@ -213,5 +213,5 @@ test("v0.63 workspace symbols, quick fixes, inlay hints, VS Code providers and d
   assert.ok(decisions.includes("## D-0117:") && decisions.includes("## D-0118:"));
   assert.ok(decisions.includes("D-0118: Shared LSP suite count 203 and Node test count 351"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version":"0.87.0"') || built.includes('"version": "0.87.0"'), "built-data version is 0.85.0");
+  assert.ok(built.includes('"version":"0.87.0"') || built.includes('"version": "0.87.0"'), "built-data version is 0.87.0");
 });

@@ -251,5 +251,5 @@ test("v0.73 specs, demo blocks, package wiring and release notes are wired", () 
   }
   assert.ok(read("CHANGELOG.md").includes("## [0.82.0]"), "CHANGELOG has 0.82.0 heading");
   const built = read("docs/built-data.js");
-  assert.ok((built.includes('"version": "0.87.0"') || built.includes('"version":"0.87.0"')) && built.includes('"entryCount": 34'), "built data is 0.85.0 with 34 entries");
+  assert.ok((built.includes('"version": "0.87.0"') || built.includes('"version":"0.87.0"')) && built.includes('"entryCount": 34'), "built data is 0.87.0 with 34 entries");
 });

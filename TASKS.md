@@ -37,6 +37,14 @@
 - [x] Add `scripts/check_site.mjs` guards for the footer link, target, image, alt, attributes, CSS and missing badge failure.
 - [x] Run `node scripts/check_site.mjs` and `node scripts/check_demos.mjs`; open PR, merge when green, verify the live footer at 1440 and 390 px with screenshots.
 
+## Site patch: v0.87.0 frontage update (2026-12-27)
+
+- [x] Apply `website-update-v0.86.0.md` and `website-update-v0.87.0.md` (newest wins): move `docs/site-version.js`, the 56 static labels on 33 pages, current-release prose, the stale home version example, `SITE_RELEASE` guards and old test assertions to v0.87.0; keep historical v0.85/v0.86 proof prose and the v0.85/v0.86 proofs sections.
+- [x] Rebuild `docs/playground-compiler.js` from v0.87.0 source; prove private members, `E0338` and the text/time helpers with real runs in the live page; no REPL or proof panel exists in the playground, so `chain_induction` is documented and checked on `proofs.html` and spec 49 only.
+- [x] Extend feature docs (`errors.html`, `language-enums.html`, `proofs.html`) with v0.86/v0.87 features and plain limits (general enum induction still open; REPL has no history, completion, highlighting or in-REPL proof checking), and real captured outputs only.
+- [x] Extend `docs/runnable.js` and `scripts/check_site.mjs`: every `data-run` example on every page compiles with the shipped bundle, multi-file and compile-error examples compare the exact shown diagnostic, and drift fails the sweep.
+- [x] Run `check_site`, `check_demos`, Node tests and generated-data builders; open PR, merge on green, delete branch, verify live pages at 1440 and 390 px. No new tag.
+
 ## Site patch: v0.85.0 frontage update (2026-12-27)
 
 - [x] Move `docs/site-version.js` (`VERSION` and `SITE_RELEASE`), the 56 static `data-velith-version` labels on 33 pages and the listed current-release prose strings to v0.85.0; keep historical v0.82/v0.83/v0.84 prose and the v0.84 proofs section.

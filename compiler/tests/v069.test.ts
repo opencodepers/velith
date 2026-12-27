@@ -145,7 +145,7 @@ test("v0.69 spec chapter 39 and mirror document the new API, harness and honest 
 
 test("v0.69 docs, built data, decisions and changelog mention the harness and the new limits", () => {
   const built = read("docs/built-data.js");
-  assert.ok(built.includes("0.87.0"), "built-data version 0.85.0");
+  assert.ok(built.includes("0.87.0"), "built-data version 0.87.0");
   assert.ok(built.includes("tools/webgl-check.mjs"), "built-data mentions the harness");
   assert.ok(read("scripts/built_data.mjs").includes("tools/webgl-check.mjs"), "built_data source mentions the harness");
   const changelog = read("CHANGELOG.md");

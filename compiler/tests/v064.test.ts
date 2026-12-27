@@ -114,7 +114,7 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
   // canvas docs page and spec mirror
   const canvasHtml = read("docs/canvas.html");
   for (const needle of [
-    "Canvas and animation", "v0.85.0", "web::canvas", "canvas_resize", "animation_start",
+    "Canvas and animation", "v0.87.0", "web::canvas", "canvas_resize", "animation_start",
     "frame_elapsed", "frame_count", "blit_pixels", "read_pixels", "E0401",
     "No WebGL", "no shaders", "no offscreen workers", "no audio", "what is not done yet",
     "demos/flow.vel", "418 drawing operations", "16.3 ms", "17 ms", "59 fps", "style.css", 'class="rail"',

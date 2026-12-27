@@ -2,6 +2,15 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0195: Site frontage moves to v0.87.0 with the shipped release (docs site v0.87.0, 2026-12-27)
+
+Date: 2026-12-27. Status: accepted.
+
+- **Frontage follows the shipped release.** The compiler, proof kernel, specs, README and generated data are already v0.87.0 on main. `docs/site-version.js` now sets `VERSION` and `SITE_RELEASE` to 0.87.0, all 56 static `data-velith-version` labels on 33 pages read v0.87.0, and the current-release prose from `website-update-v0.86.0.md`/`website-update-v0.87.0.md` reads v0.87.0. Historical v0.85.0 and v0.86.0 proofs sections and older version prose stay.
+- **Guards pin both halves.** `scripts/check_site.mjs` sets `SITE_RELEASE`, the site frontage guard, the site release constant and the comment to 0.87.0, while the compiler package and README guards expect 0.87.0 and the historical v0.85 proofs guard stays. Static release assertions in the v031-v080 tests now expect 0.87.0; historical roadmap loops and generated-data assertions stay.
+- **Every shown example is compiled.** `docs/runnable.js` supports extra project files with `data-files`, and `check_site` scans every page with `data-run`, compiles each shown project with the shipped browser bundle, and compares the shown output to the real Wasm output or exact compile diagnostic. `docs/errors.html` adds private-member, `E0336`, `E0337`, `E0338` and text/time helper examples; `docs/language-enums.html` shows the real `E0338` diagnostic and v0.86/v0.87 notes; `docs/proofs.html` records the Chain `P004` counterexample and spec 48/49 links. General enum induction stays stated as open, and the REPL limits state no history, completion, highlighting or in-REPL proof checking.
+- **Rebuilt bundle, same design.** `docs/playground-compiler.js` was rebuilt from the v0.87.0 sources. The fixed rail layout, Primer components, three themes and 390 px rules are unchanged; the browser playground has no REPL or proof panel, so the live run covers private members and `E0338` only, while `chain_induction` is checked by the proof tests and spec 49.
+
 ## D-0194: Chain induction subset, more Int laws, text helpers, E0338 and REPL (v0.87.0)
 
 Date: 2026-12-27. Status: accepted. Spec in `docs/spec/49-chain-induction-int-laws-text-helpers-e0338-and-repl.md`.

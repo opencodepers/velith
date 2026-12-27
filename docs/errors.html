@@ -42,12 +42,12 @@
 
   <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap" data-vc="breadcrumb"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Fail clearly, not loudly.</li></ol></nav>
-    <p class="kicker Text text-small color-fg-muted">Guide / Built in Velith · <span data-velith-version>v0.85.0</span></p>
+    <p class="kicker Text text-small color-fg-muted">Guide / Built in Velith · <span data-velith-version>v0.87.0</span></p>
     <h1 class="display">Fail clearly, <em>not loudly.</em></h1>
     <p class="lead">Velith uses <code>Result&lt;T, E&gt;</code> for operations that can fail and <code>Option&lt;T&gt;</code> for values that may be missing. The <code>?</code> operator passes a failure to the caller, and <code>unwrap</code>, <code>expect</code> and <code>panic</code> stop the program with a message that names the file and line.</p>
     <p class="built">Built in Velith. <a href="playground.html">Try these in the playground</a> · <a href="index.html">back to demos</a> · <a href="https://github.com/opencodepers/velith">GitHub</a></p>
 
-    <p class="app-hint">The outputs in this guide are real outputs from the Wasm build used by this site. On a native build, <code>parse_int</code> and <code>parse_float</code> errors also include the rejected text, for example <code>invalid integer: nope</code>. Press <strong>Run</strong> on an example to compile the shown program with the browser compiler and print the real Wasm output.</p>
+    <p class="app-hint">The outputs in this guide are real outputs from the Wasm build used by this site. On a native build, <code>parse_int</code> and <code>parse_float</code> errors also include the rejected text, for example <code>invalid integer: nope</code>. Press <strong>Run</strong> on an example to compile the shown program with the browser compiler and print the real Wasm output. Cards 07 to 11 cover the v0.86 private fields and methods and stdlib helpers and the v0.87 E0338 guard and REPL.</p>
 
     <div class="tool-grid app-layout">
       <section class="tool-card Box" aria-labelledby="ex1-title" data-vc="card">
@@ -259,6 +259,209 @@ error: missing at 5
 30
 true</code></pre>
         <p class="app-hint">The <a href="budget.html">Budget app</a> uses a generic function value and a shared-state closure in its rewritten render loop (v0.28).</p>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="ex7-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="ex7-title" data-vc="badge" data-variant="neutral">07 / Private fields and methods inside their module</span>
+          <span class="meta Text text-small color-fg-muted">v0.86 · pub fields and methods</span>
+        </div>
+        <p>Since v0.86, <code>pub</code> marks a struct field or a method for export. A private field or method still works inside its own module: this program reads both from its own functions. Reading <code>secret</code> or calling a private method from another module fails with <code>E0336</code> or <code>E0337</code>; the next card shows the exact diagnostics.</p>
+        <pre class="code-block"><code id="ex7-source">struct Account {
+    pub id: Int,
+    secret: Int,
+}
+
+fn (a: Account) open_id() -&gt; Int {
+    return a.id
+}
+
+fn (a: Account) secret_id() -&gt; Int {
+    return a.secret
+}
+
+fn main() {
+    let a = Account { id: 7, secret: 9 }
+    print(a.open_id())
+    print(a.secret_id())
+    print(a.secret)
+}</code></pre>
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="ex7-run" type="button" data-run data-source="ex7-source" data-output="ex7-output" data-status="ex7-status" data-entry="main.vel" data-vc="button" data-variant="primary">Run private member example</button>
+        </div>
+        <p id="ex7-status" class="label app-meta" role="status" aria-live="polite">Ready. Press Run to compile and run this example.</p>
+        <pre class="code-block" aria-label="Private member example real output"><code id="ex7-output" aria-live="polite">7
+9
+9</code></pre>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="ex8-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="ex8-title" data-vc="badge" data-variant="neutral">08 / Private field and method diagnostics</span>
+          <span class="meta Text text-small color-fg-muted">v0.86 · E0336 · E0337</span>
+        </div>
+        <p>A cross-module read of a private field is <code>E0336</code>; a cross-module call of a private method is <code>E0337</code>. Both examples use this shared <code>lib.vel</code>:</p>
+        <pre class="code-block" aria-label="Shared module lib.vel"><code id="privlib-source">pub struct Account {
+    pub id: Int,
+    secret: Int,
+}
+
+pub fn make(id: Int, secret: Int) -&gt; Account {
+    return Account { id: id, secret: secret }
+}
+
+pub fn leak(a: Account) -&gt; Int {
+    return a.secret
+}
+
+pub struct Vault {
+    pub value: Int,
+}
+
+pub fn (v: Vault) open() -&gt; Int {
+    return v.value
+}
+
+fn (v: Vault) hidden() -&gt; Int {
+    return v.value
+}
+
+pub fn reveal(v: Vault) -&gt; Int {
+    return v.hidden()
+}</code></pre>
+        <p><strong>Private field (E0336).</strong> <code>main.vel</code> reads <code>a.secret</code> from another module:</p>
+        <pre class="code-block"><code id="ex8-field-source">import lib
+
+fn main() {
+    let a = lib::make(7, 9)
+    print(a.secret)
+}</code></pre>
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="ex8-field-run" type="button" data-run data-source="ex8-field-source" data-output="ex8-field-output" data-status="ex8-field-status" data-entry="main.vel" data-files="lib.vel=privlib-source" data-vc="button" data-variant="primary">Run E0336 example</button>
+        </div>
+        <p id="ex8-field-status" class="label app-meta" role="status" aria-live="polite">Ready. Press Run to compile this example.</p>
+        <pre class="code-block" aria-label="E0336 real diagnostic"><code id="ex8-field-output" aria-live="polite">error[E0336]: field `lib.vel::Account.secret` is private in module `lib.vel`
+ --&gt; main.vel:5:13
+  |
+5 |     print(a.secret)
+  |             ^^^^^^
+  = help: the struct uses explicit field exports: add `pub` before this field in module `lib.vel`, or use a public field</code></pre>
+        <p><strong>Private method (E0337).</strong> <code>main.vel</code> calls <code>v.hidden()</code> from another module:</p>
+        <pre class="code-block"><code id="ex8-method-source">import lib
+
+fn main() {
+    let v = lib::Vault { value: 4 }
+    print(v.hidden())
+}</code></pre>
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="ex8-method-run" type="button" data-run data-source="ex8-method-source" data-output="ex8-method-output" data-status="ex8-method-status" data-entry="main.vel" data-files="lib.vel=privlib-source" data-vc="button" data-variant="primary">Run E0337 example</button>
+        </div>
+        <p id="ex8-method-status" class="label app-meta" role="status" aria-live="polite">Ready. Press Run to compile this example.</p>
+        <pre class="code-block" aria-label="E0337 real diagnostic"><code id="ex8-method-output" aria-live="polite">error[E0337]: method `lib.vel::Vault.hidden` is private in module `lib.vel`
+ --&gt; main.vel:5:13
+  |
+5 |     print(v.hidden())
+  |             ^^^^^^
+  = help: the type uses explicit method exports: add `pub` before this method in module `lib.vel`, or call a public method</code></pre>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="ex9-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="ex9-title" data-vc="badge" data-variant="neutral">09 / Non-Bool match guard</span>
+          <span class="meta Text text-small color-fg-muted">v0.87 · E0338</span>
+        </div>
+        <p>A match guard must have type <code>Bool</code>. Since v0.87 a non-Bool guard is <code>E0338</code> with its own help line, and C and Wasm print the same text. This guard uses the <code>Int</code> value <code>7</code>:</p>
+        <pre class="code-block"><code id="ex9-source">enum Flag { On, Off }
+
+fn pick(f: Flag) -&gt; Int {
+    return match f {
+        Flag::On if 7 =&gt; 1,
+        Flag::Off =&gt; 0,
+    }
+}
+
+fn main() {
+    print(pick(Flag::On))
+}</code></pre>
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="ex9-run" type="button" data-run data-source="ex9-source" data-output="ex9-output" data-status="ex9-status" data-entry="badguard.vel" data-vc="button" data-variant="primary">Run E0338 example</button>
+        </div>
+        <p id="ex9-status" class="label app-meta" role="status" aria-live="polite">Ready. Press Run to compile this example.</p>
+        <pre class="code-block" aria-label="E0338 real diagnostic"><code id="ex9-output" aria-live="polite">error[E0338]: match guard must be `Bool`, found `Int`
+ --&gt; badguard.vel:5:21
+  |
+5 |         Flag::On if 7 =&gt; 1,
+  |                     ^
+  = help: write a Bool condition after `if`, for example `if n &gt; 0`</code></pre>
+        <p class="app-hint">Full error rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/16-error-handling.md">spec chapter 16</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/49-chain-induction-int-laws-text-helpers-e0338-and-repl.md">spec chapter 49</a>.</p>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="ex10-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="ex10-title" data-vc="badge" data-variant="neutral">10 / std::text and std::time helpers</span>
+          <span class="meta Text text-small color-fg-muted">v0.86 and v0.87</span>
+        </div>
+        <p><code>std::text</code> adds <code>split_words</code>, <code>indent_lines</code> and <code>count_occurrences</code> in v0.86, plus <code>starts_with</code>, <code>ends_with</code> and <code>replace_all</code> in v0.87. <code>std::time</code> adds <code>iso_datetime</code>, <code>days_from_iso</code> and <code>weekday_name</code> in v0.86. All of them are pure functions that run on C and Wasm:</p>
+        <pre class="code-block"><code id="ex10-source">import text
+import time
+
+fn main() {
+    let words = text::split_words("  velith  makes  proofs ")
+    print(words[0] + "," + words[1] + "," + words[2])
+    print(text::indent_lines("a\nb", "&gt; "))
+    print(text::count_occurrences("banana", "an"))
+    print(text::starts_with("velith", "vel"))
+    print(text::ends_with("velith", "ith"))
+    print(text::replace_all("a-b-a-b", "a", "xy"))
+    print(time::iso_datetime(0))
+    print(time::weekday_name(0))
+    match time::days_from_iso("2026-12-27") {
+        Ok(days) =&gt; print(days),
+        Err(err) =&gt; print("error: " + err),
+    }
+}</code></pre>
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="ex10-run" type="button" data-run data-source="ex10-source" data-output="ex10-output" data-status="ex10-status" data-entry="main.vel" data-vc="button" data-variant="primary">Run text and time example</button>
+        </div>
+        <p id="ex10-status" class="label app-meta" role="status" aria-live="polite">Ready. Press Run to compile and run this example.</p>
+        <pre class="code-block" aria-label="Text and time example real output"><code id="ex10-output" aria-live="polite">velith,makes,proofs
+&gt; a
+&gt; b
+2
+true
+true
+xy-b-xy-b
+1970-01-01T00:00:00Z
+Thursday
+20814</code></pre>
+        <p class="app-hint">Limits: these helpers use ASCII/UTF-8 byte semantics; <code>days_from_iso</code> accepts only a strict <code>YYYY-MM-DD</code> date, <code>weekday_name</code> is English only and <code>replace_all</code> has no output-size cap. Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md">spec chapter 48</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/49-chain-induction-int-laws-text-helpers-e0338-and-repl.md">spec chapter 49</a>.</p>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="ex11-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="ex11-title" data-vc="badge" data-variant="neutral">11 / velith repl</span>
+          <span class="meta Text text-small color-fg-muted">v0.87 · line-based REPL</span>
+        </div>
+        <p><code>velith repl [--wasm]</code> is a line-based read-eval-print loop. It stores top-level definitions and <code>let</code>/<code>var</code> bindings, prints expression values, and runs on native by default or Wasm with <code>--wasm</code>. Commands are <code>:help</code>, <code>:reset</code>, <code>:show</code> and <code>:quit</code>.</p>
+        <pre class="code-block" aria-label="Real captured REPL output"><code>REPL commands:
+  :help    show this help
+  :quit    leave the REPL (also :exit)
+  :reset   forget stored definitions and bindings
+  :show    print the stored source
+Other lines:
+  fn / struct / enum / import / pub declarations are stored for later lines
+  let / var declarations are stored and reused
+  any other line is evaluated as an expression; its value is printed
+Back ends:
+  native by default; start with `velith repl --wasm` for the Wasm back end
+Limits:
+  one-line definitions work; multiline { ... } definitions are collected
+  until braces balance; local file imports resolve from the current folder
+15
+fn add1(n: Int) -&gt; Int { return n + 1 }
+let base = 10</code></pre>
+        <p class="app-hint">Real captured run of <code>node compiler/src/cli.ts repl</code> with piped input <code>:help</code>, <code>fn add1(n: Int) -&gt; Int { return n + 1 }</code>, <code>let base = 10</code>, <code>base + add1(4)</code> and <code>:show</code>. A second run with <code>--wasm</code> on <code>let base = 10</code> and <code>base + 1</code> printed <code>11</code>.</p>
+        <p><strong>Limits, said plainly:</strong> this is a simple line-oriented REPL, not a full incremental compiler. It has no command history, no completion, no syntax highlighting and no readline editing beyond the host terminal. Proof checking is not run inside the REPL (<code>velith prove</code> handles proofs). The browser playground does not include the REPL or a proof panel.</p>
       </section>
     </div>
 

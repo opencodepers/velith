@@ -179,7 +179,7 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
   assert.equal(pkg.version, "0.87.0");
   assert.equal(pkg.scripts["test:passkeys"], "node ../scripts/test_passkeys.mjs");
   assert.ok(pkg.scripts.test.includes("test_passkeys.mjs"), "npm test includes test_passkeys.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.87.0"'), "driver VERSION is 0.85.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.87.0"'), "driver VERSION is 0.87.0");
   assert.ok(read("editors/vscode/package.json").includes('"version": "0.87.0"'));
   assert.ok(read("scripts/install.sh").includes("0.87.0"));
   assert.ok(read("scripts/install.ps1").includes("0.87.0"));
@@ -216,7 +216,7 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
   // Docs: auth passkey + audit section, ops chain note, honest labels, table labels.
   const authPage = read("docs/auth.html");
   for (const needle of [
-    "v0.85.0",
+    "v0.87.0",
     'id="passkeys"',
     "Passkeys (WebAuthn)",
     "std::webauthn",
@@ -238,7 +238,7 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
   }
   const ops = read("docs/ops.html");
   for (const needle of [
-    "v0.85.0",
+    "v0.87.0",
     "hash-chained",
     "prev",
     "velith audit-verify",
@@ -301,5 +301,5 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
   assert.ok(read("CHANGELOG.md").includes("Passkeys (WebAuthn)") && read("CHANGELOG.md").includes("audit-verify"), "CHANGELOG lists v0.53.0 work");
   assert.ok(read("TASKS.md").includes("Release v0.82.0"), "TASKS records Release v0.82.0");
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"), "PROGRESS is v0.82.0");
-  assert.ok(read("docs/built-data.js").includes("0.87.0"), "built-data version is 0.85.0");
-  assert.ok(read("docs/start.html").includes("v0.85.0"), "start page is v0.85.0");});
+  assert.ok(read("docs/built-data.js").includes("0.87.0"), "built-data version is 0.87.0");
+  assert.ok(read("docs/start.html").includes("v0.87.0"), "start page is v0.87.0");});

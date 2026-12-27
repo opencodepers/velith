@@ -123,7 +123,7 @@ test("v0.61 fixed-size signed audit witness, witness proofs, server fields and s
     'id="witness"',
     "holder can withhold",
     "not localization",
-    "0.85.0",
+    "0.87.0",
   ]) {
     assert.ok(anchorsHtml.includes(needle), `anchors.html covers ${needle}`);
   }
@@ -163,5 +163,5 @@ test("v0.61 fixed-size signed audit witness, witness proofs, server fields and s
   assert.ok(read("CHANGELOG.md").includes("## [0.60.0] - 2026-12-23"), "CHANGELOG keeps 0.60.0");
   const decisions = read("DECISIONS.md");
   assert.ok(decisions.includes("## D-0113:") && decisions.includes("## D-0114:"), "DECISIONS has D-0113 and D-0114");
-  assert.ok(read("docs/built-data.js").includes("0.87.0"), "built-data version is 0.85.0");
+  assert.ok(read("docs/built-data.js").includes("0.87.0"), "built-data version is 0.87.0");
 });

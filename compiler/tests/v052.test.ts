@@ -111,7 +111,7 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
   assert.equal(pkg.scripts["test:hardening"], "node ../scripts/test_hardening.mjs");
   assert.ok(pkg.scripts.test.includes("test_hardening.mjs"), "npm test includes test_hardening.mjs");
   assert.equal(pkg.scripts["test:ops"], "node ../scripts/test_ops.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.87.0"'), "driver VERSION is 0.85.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.87.0"'), "driver VERSION is 0.87.0");
   assert.ok(read("editors/vscode/package.json").includes('"version": "0.87.0"'));
   assert.ok(read("scripts/install.sh").includes("0.87.0"));
   assert.ok(read("scripts/install.ps1").includes("0.87.0"));
@@ -120,7 +120,7 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
   const ops = read("docs/ops.html");
   for (const needle of [
     'class="rail"',
-    "v0.85.0",
+    "v0.87.0",
     "Verified-email gate",
     "Check your inbox",
     "email_verification_resent",
@@ -155,7 +155,7 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
   }
   const authPage = read("docs/auth.html");
   for (const needle of [
-    "v0.85.0",
+    "v0.87.0",
     "Check your inbox",
     "--unverified-expire-days",
     "Breached-password check",
@@ -172,7 +172,7 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
   }
   const emailPage = read("docs/email.html");
   for (const needle of [
-    "v0.85.0",
+    "v0.87.0",
     "Verified-email gate",
     "Check your inbox",
     "--unverified-expire-days",
@@ -264,5 +264,5 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
   for (const d of ["D-0083", "D-0084", "D-0085", "D-0086", "D-0087", "D-0088"]) {
     assert.ok(read("DECISIONS.md").includes(`## ${d}:`), `DECISIONS records ${d}`);
   }
-  assert.ok(read("docs/built-data.js").includes("0.87.0"), "built-data version is 0.85.0");
-  assert.ok(read("docs/start.html").includes("v0.85.0"), "start page is v0.85.0");});
+  assert.ok(read("docs/built-data.js").includes("0.87.0"), "built-data version is 0.87.0");
+  assert.ok(read("docs/start.html").includes("v0.87.0"), "start page is v0.87.0");});
