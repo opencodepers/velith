@@ -13,15 +13,15 @@ window.VELITH_BUILT = {
       "sources": [
         {
           "path": "demos/made.vel",
-          "bytes": 17571,
-          "lines": 488
+          "bytes": 18232,
+          "lines": 502
         }
       ],
       "compilations": [
         {
           "label": "demos/made.vel",
           "kind": "Wasm",
-          "bytes": 27335,
+          "bytes": 29602,
           "artifact": "docs/demos/made.wasm"
         }
       ],

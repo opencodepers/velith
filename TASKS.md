@@ -1,5 +1,13 @@
 # Tasks
 
+## Site patch: OpenHunts Club badge in the footer (2026-12-27)
+
+- [x] Add the official OpenHunts Club badge to every real page footer (45 pages) with the official link, CDN image, alt and title; new tab with `rel="noopener noreferrer"`; no nofollow.
+- [x] Add the same badge to the runtime footer in `demos/made.vel`, rebuild `docs/demos/made.wasm` and `docs/demos/made.vel`, and refresh `docs/built-data.js`.
+- [x] Fix the shown size at 195x42 in `docs/style.css`, `docs/home.css` and the learn, start and sheets page styles without moving footer links.
+- [x] Add `scripts/check_site.mjs` guards for the footer link, target, image, alt, attributes, CSS and missing badge failure.
+- [x] Run `node scripts/check_site.mjs` and `node scripts/check_demos.mjs`; open PR, merge when green, verify the live footer at 1440 and 390 px with screenshots.
+
 ## Site patch: v0.84.0 frontage update (2026-12-26)
 
 - [x] Move `docs/site-version.js` (`VERSION` and `SITE_RELEASE`), the 56 static `data-velith-version` labels on 33 pages and the listed current-release prose strings to v0.84.0; keep historical v0.82/v0.83 sentences.

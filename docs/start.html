@@ -107,9 +107,13 @@
       align-items: center;
       justify-content: space-between;
       gap: var(--base-size-12);
+      flex-wrap: wrap;
       padding-top: var(--base-size-12);
       border-top: 1px solid var(--borderColor-default);
     }
+    .st-foot .st-hint { flex: 1 1 0; }
+    .st-foot .foot-ext { flex: 0 0 100%; line-height: 0; }
+    .st-foot .foot-ext img { width: 195px; height: auto; display: block; border: 0; }
     .st-foot .btn { min-height: 38px; padding: 0 13px; font-size: 12.5px; text-decoration: none; white-space: nowrap; }
     .st-foot .btn[disabled] { opacity: .35; }
     .st-hint {
@@ -300,6 +304,7 @@ velith build --target wasm</code></pre>
         <button id="st-prev" class="btn ghost Button Button--secondary" type="button" disabled data-vc="button" data-variant="secondary">← Back</button>
         <span class="st-hint Text text-small color-fg-muted">Step <b id="st-stepnum">1</b> of 5 · <span id="st-hint-text">Install</span> · <a href="design-system.html#keyboard-map">Keyboard map</a></span>
         <button id="st-next" class="btn accent Button Button--primary" type="button" data-vc="button" data-variant="primary">Next →</button>
+        <span class="foot-ext"><a href="https://openhunts.com" target="_blank" rel="noopener noreferrer" title="OpenHunts Club"><img alt="OpenHunts Club Member" height="105" src="https://cdn.openhunts.com/badges/club.webp" width="486"></a></span>
       </footer>
     </main>
   </div>
