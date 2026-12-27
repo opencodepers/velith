@@ -118,9 +118,11 @@ checks 11 theorems / 80 steps (up from 10 / 67), and its explanation has 125
 claims; with `examples/walletproof.vel` the pair checks 14 theorems / 86
 steps; all six proof files check **63 theorems / 480 steps**. Natural-number
 addition commutativity (`wide_add_comm` and `add_comm`) already passes. A
-sorted-list lemma is **not** proved (and no `List<Int>`/`List<Bool>`/`List<Tree>`
-lemmas exist); general enum induction and general Int multiplication
-commutativity are also not proved. The kernel's `Int` is signed mathematical
+full sorted-list or sorting algorithm theorem is **not** proved in v0.84 (v0.85
+adds only the `sorted` predicate, `sorted_cons` and the `[2, 1]`
+counterexample; chapter 47; no `List<Int>`/`List<Bool>`/`List<Tree>` lemmas
+exist); general enum induction and general Int multiplication commutativity
+are also not proved. The kernel's `Int` is signed mathematical
 integer arithmetic; proofs about `iadd` etc. do not prove the machine
 overflow/recursion semantics of chapter 46.1-46.3.
 

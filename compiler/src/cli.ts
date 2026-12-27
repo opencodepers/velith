@@ -421,6 +421,11 @@ function fail(e: unknown, source: string | null): number {
     return 1;
   }
   const msg = e instanceof Error ? e.message : String(e);
+  // v0.85: named runtime errors from the Wasm loader print exactly like native C.
+  if (/^error\[E033[012]\]/.test(msg)) {
+    process.stderr.write(`${msg}\n`);
+    return 1;
+  }
   process.stderr.write(`internal error: ${msg}\n`);
   return 2;
 }

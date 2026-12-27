@@ -88,6 +88,41 @@ fn leq(a: Int, b: Int) -> Bool {
     return a <= b
 }
 
+// Non-decreasing sorted-list predicate (v0.85). Empty and one-element lists
+// are sorted; a longer list is sorted when each adjacent pair is in order.
+// It checks ascending order only and assumes non-negative Int values when used
+// with the kernel List<Nat> model.
+fn sorted(xs: List<Int>) -> Bool {
+    var i = 1
+    while i < len(xs) {
+        if xs[i - 1] > xs[i] {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// Cons-step lemma for sorted lists (v0.85): if leq(x, y) and the list from y
+// is sorted, then putting x in front keeps the list sorted. Proved by unfolding
+// the fixed `sorted` definition; no insertion-sort preservation is claimed.
+proof sorted_cons about sorted {
+    theorem forall x: Nat. forall y: Nat. forall ys: List<Nat>. andb(leq(x, y), sorted(cons(y, ys))) == true -> sorted(cons(x, cons(y, ys))) == true
+    step main: forall x: Nat. forall y: Nat. forall ys: List<Nat>. andb(leq(x, y), sorted(cons(y, ys))) == true -> sorted(cons(x, cons(y, ys))) == true by intro {
+        given x: Nat
+        given y: Nat
+        given ys: List<Nat>
+        assume h: andb(leq(x, y), sorted(cons(y, ys))) == true
+        step body: sorted(cons(x, cons(y, ys))) == true by hyp using h
+    }
+}
+
+// Counterexample made explicit in the checked universe: [2, 1] is not sorted.
+proof sorted_unsorted_pair about sorted {
+    theorem sorted(cons(2, cons(1, nil))) == false
+    step main: sorted(cons(2, cons(1, nil))) == false by reduce
+}
+
 // append(xs, nil) == xs.
 proof append_nil about append {
     theorem forall xs: List<Nat>. append(xs, nil) == xs

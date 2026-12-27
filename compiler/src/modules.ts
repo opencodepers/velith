@@ -84,7 +84,7 @@ function virtualJoin(dir: string, rel: string): string {
 interface LoadedModule {
   path: string;
   prefix: string;
-  exports: Map<string, { canonical: string; kind: ExportKind; arity?: number }>;
+  exports: Map<string, { canonical: string; kind: ExportKind; arity?: number; public: boolean }>;
   items: Item[];
 }
 
@@ -92,7 +92,7 @@ interface FileContext {
   path: string;
   prefix: string;
   isRoot: boolean;
-  own: Map<string, { canonical: string; kind: ExportKind; arity?: number }>;
+  own: Map<string, { canonical: string; kind: ExportKind; arity?: number; public: boolean }>;
   imports: Map<string, ImportTarget>;
   localFns: Set<string>;
 }
@@ -257,8 +257,11 @@ class ModuleLoader {
       register(targetModule);
     }
 
-    // Build this module's export table (all top-level items are exported).
-    const own = new Map<string, { canonical: string; kind: ExportKind; arity?: number }>();
+    // v0.85 visibility: a module that declares at least one `pub` item uses
+    // explicit exports; items without `pub` are private to that module.
+    // Modules with no `pub` keep the v0.6 all-exported rule for compatibility.
+    const explicitExports = program.items.some((item) => item.kind !== "proof" && item.pub === true);
+    const own = new Map<string, { canonical: string; kind: ExportKind; arity?: number; public: boolean }>();
     for (const item of program.items) {
       if (item.kind === "proof") continue;
       if (item.kind === "fn" && item.receiver) continue;
@@ -268,19 +271,20 @@ class ModuleLoader {
         continue;
       }
       const canonical = prefix + orig;
-      own.set(orig, { canonical, kind: item.kind, arity: item.kind === "fn" ? item.params.length : undefined });
+      const isPublic = explicitExports ? item.pub === true : true;
+      own.set(orig, { canonical, kind: item.kind, arity: item.kind === "fn" ? item.params.length : undefined, public: isPublic });
     }
     // `std::time` has one native-only member that is not in the Velith source:
     // a direct call becomes the checked builtin so Wasm can reject only real calls.
     if (stdlibName === "time") {
-      own.set("sleep_ms", { canonical: "__time__sleep_ms", kind: "fn", arity: 1 });
+      own.set("sleep_ms", { canonical: "__time__sleep_ms", kind: "fn", arity: 1, public: true });
     }
     // `std::net` low-level TCP calls are native-only compiler builtins, injected
     // here so that `import std::net` still compiles for Wasm; only a real call fails.
     if (stdlibName === "net") {
       for (const op of Object.keys(NET_FUNCTIONS)) {
         const spec = NET_FUNCTIONS[op]!;
-        own.set(op, { canonical: netExportName(op), kind: "fn", arity: spec.params.length });
+        own.set(op, { canonical: netExportName(op), kind: "fn", arity: spec.params.length, public: true });
       }
     }
     // `std::crypto::random_bytes` is native-only and injected for the same reason:
@@ -288,7 +292,7 @@ class ModuleLoader {
     if (stdlibName === "crypto") {
       for (const op of Object.keys(CRYPTO_FUNCTIONS)) {
         const spec = CRYPTO_FUNCTIONS[op]!;
-        own.set(op, { canonical: cryptoExportName(op), kind: "fn", arity: spec.params.length });
+        own.set(op, { canonical: cryptoExportName(op), kind: "fn", arity: spec.params.length, public: true });
       }
     }
 
@@ -326,10 +330,10 @@ class ModuleLoader {
 
   private webModule(): LoadedModule {
     if (this.builtinWeb) return this.builtinWeb;
-    const exports = new Map<string, { canonical: string; kind: ExportKind }>();
-    exports.set("Node", { canonical: "__web__Node", kind: "type" });
+    const exports = new Map<string, { canonical: string; kind: ExportKind; public: boolean }>();
+    exports.set("Node", { canonical: "__web__Node", kind: "type", public: true });
     for (const op of Object.keys(WEB_FUNCTIONS)) {
-      exports.set(op, { canonical: webExportName(op), kind: "fn" });
+      exports.set(op, { canonical: webExportName(op), kind: "fn", public: true });
     }
     this.builtinWeb = { path: "<builtin:web>", prefix: "__web__", exports, items: [] };
     return this.builtinWeb;
@@ -337,9 +341,9 @@ class ModuleLoader {
 
   private ioModule(): LoadedModule {
     if (this.builtinIo) return this.builtinIo;
-    const exports = new Map<string, { canonical: string; kind: ExportKind }>();
+    const exports = new Map<string, { canonical: string; kind: ExportKind; public: boolean }>();
     for (const op of Object.keys(IO_FUNCTIONS)) {
-      exports.set(op, { canonical: ioExportName(op), kind: "fn" });
+      exports.set(op, { canonical: ioExportName(op), kind: "fn", public: true });
     }
     this.builtinIo = { path: "<builtin:io>", prefix: "__io__", exports, items: [] };
     return this.builtinIo;
@@ -347,12 +351,12 @@ class ModuleLoader {
 
   private mathModule(): LoadedModule {
     if (this.builtinMath) return this.builtinMath;
-    const exports = new Map<string, { canonical: string; kind: ExportKind; arity?: number }>();
+    const exports = new Map<string, { canonical: string; kind: ExportKind; arity?: number; public: boolean }>();
     for (const op of Object.keys(MATH_FUNCTIONS)) {
-      exports.set(op, { canonical: mathExportName(op), kind: "fn" });
+      exports.set(op, { canonical: mathExportName(op), kind: "fn", public: true });
     }
     for (const op of Object.keys(MATH_CONSTANTS)) {
-      exports.set(op, { canonical: mathExportName(op), kind: "fn", arity: 0 });
+      exports.set(op, { canonical: mathExportName(op), kind: "fn", arity: 0, public: true });
     }
     this.builtinMath = { path: "<builtin:math>", prefix: "__math__", exports, items: [] };
     return this.builtinMath;
@@ -365,14 +369,20 @@ class ModuleLoader {
     throw err("E0406", `circular import: ${cycle}`, pos, 1, "remove one import from the cycle");
   }
 
-  private resolveModuleExport(ctx: FileContext, aliasName: string, itemName: string, pos: ImportDecl["pos"]): { canonical: string; kind: ExportKind; arity?: number } {
+  private resolveModuleExport(ctx: FileContext, aliasName: string, itemName: string, pos: ImportDecl["pos"]): { canonical: string; kind: ExportKind; arity?: number; public: boolean } {
     const target = ctx.imports.get(aliasName);
     if (!target) {
       throw err("E0406", `unknown module alias \`${aliasName}\``, pos, aliasName.length, "add `import name` at the top of the file");
     }
     const exp = target.module.exports.get(itemName);
     if (!exp) {
-      throw err("E0406", `module \`${aliasName}\` has no export \`${itemName}\``, pos, aliasName.length, `all top-level functions, structs and enums in that file are exported`);
+      throw err("E0406", `module \`${aliasName}\` has no export \`${itemName}\``, pos, aliasName.length, `check the name and add \`pub\` to it if the defining module uses explicit exports`);
+    }
+    if (!exp.public) {
+      const kindWord = exp.kind === "fn" ? "function" : exp.kind;
+      const code = exp.kind === "fn" ? "E0333" : exp.kind === "struct" ? "E0334" : exp.kind === "enum" ? "E0335" : "E0336";
+      const label = `${aliasName}::${itemName}`;
+      throw err(code, `${kindWord} \`${label}\` is private in module \`${aliasName}\``, pos, Math.max(1, label.length), `the defining module uses explicit exports: add \`pub\` before this ${kindWord} there, or use an exported item`);
     }
     return exp;
   }

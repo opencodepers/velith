@@ -36,12 +36,11 @@ phases.
 - A release is made only when CI passes.
 - Unfinished features are marked experimental in the release notes.
 
-Recent release: **v0.84.0 (26 December 2026)** makes `Int` arithmetic always
-checked on C and Wasm (`E0330` overflow, `E0331` divide/remainder by zero, no
-fast-wrap mode), publishes a 4096-frame recursion limit (`E0332`) below the
-measured WebAssembly stack crash, and adds `int_induction` to the proof
-checker with the checked theorem `wide_int_add_comm`. Spec chapter 46.
-Next: `pub` visibility, a debugger, more standard library and a sorted-list
-proof.
+Recent release: **v0.85.0 (27 December 2026)** adds end-to-end top-level `pub`
+visibility with named `E0333`/`E0334`/`E0335` private errors, the `sorted`
+proof predicate with `sorted_cons` and the tested `[2, 1]` counterexample,
+`std::text` `repeat`/`trim_start`/`trim_end`/`split_lines`, and clean
+`E0330`/`E0331`/`E0332` lines from the Wasm CLI. Spec chapter 47.
+Next: a debugger, more standard library and broader proof coverage.
 
 See [CHANGELOG.md](CHANGELOG.md) for released changes.

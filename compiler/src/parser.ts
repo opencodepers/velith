@@ -144,20 +144,36 @@ export class Parser {
         isTest = true;
         this.skipNewlines();
       }
+      let isPub = false;
+      if (this.check("pub")) {
+        const pubTok = this.advance();
+        isPub = true;
+        if (this.check("(")) {
+          throw err("E0202", "`pub(pkg)` visibility is not supported yet", this.posOf(pubTok), 3, "use `pub` for an item exported to other modules");
+        }
+      }
       const t = this.peek();
       if (t.kind === "fn") {
         const fn = this.parseFn();
         if (isTest) fn.test = true;
+        if (isPub) fn.pub = true;
         items.push(fn);
       } else if (t.kind === "struct") {
         if (isTest) throw err("E0202", "`#[test]` can only mark a function", attrPos ?? this.posOf(t), 4, "put `#[test]` above a top-level `fn`");
-        items.push(this.parseStruct());
+        const st = this.parseStruct();
+        if (isPub) st.pub = true;
+        items.push(st);
       } else if (t.kind === "enum") {
         if (isTest) throw err("E0202", "`#[test]` can only mark a function", attrPos ?? this.posOf(t), 4, "put `#[test]` above a top-level `fn`");
-        items.push(this.parseEnum());
+        const en = this.parseEnum();
+        if (isPub) en.pub = true;
+        items.push(en);
       } else if (t.kind === "ident" && t.text === "proof") {
         if (isTest) throw err("E0202", "`#[test]` can only mark a function", attrPos ?? this.posOf(t), 4, "put `#[test]` above a top-level `fn`");
+        if (isPub) throw err("E0203", "`pub` cannot mark a proof", this.posOf(t), 3, "proofs are checked by `velith prove` and are not exported as callable items");
         items.push(this.parseProof());
+      } else if (isPub) {
+        throw err("E0203", "`pub` must come before a top-level `fn`, `struct` or `enum`", this.posOf(t), Math.max(1, t.text.length), "write `pub fn`, `pub struct` or `pub enum`");
       } else if (isTest) {
         throw err("E0202", "`#[test]` can only mark a function", attrPos ?? this.posOf(t), 4, "put `#[test]` above a top-level `fn`");
       } else if (t.kind === "import") {
@@ -777,9 +793,10 @@ export class Parser {
       }
       case "struct":
       case "enum":
-      case "pub":
       case "as":
         throw err("E0203", `\`${t.text}\` is reserved for a planned feature and not supported yet`, this.posOf(t), t.text.length, "see docs/spec/02-syntax.md");
+      case "pub":
+        throw err("E0203", "`pub` is only allowed on top-level declarations", this.posOf(t), t.text.length, "move the declaration to the top level of the file");
       case "import":
         throw err("E0203", "`import` is only allowed at the top of a file", this.posOf(t), t.text.length, "move the import to the top of the file");
       default:

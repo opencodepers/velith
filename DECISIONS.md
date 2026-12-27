@@ -2,6 +2,39 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0190: `pub` visibility, sorted-list predicate and text helpers (v0.85.0)
+
+Date: 2026-12-27. Status: accepted. Spec in `docs/spec/47-pub-visibility-sorted-lists-and-text-helpers.md`.
+
+- **Mixed modules keep v0.6 source working.** `pub` is accepted on top-level
+  `fn`, `struct` and `enum`, kept in the AST and printed by `velith fmt`. A
+  module with at least one `pub` top-level item uses explicit exports: items
+  without `pub` are private to that module. A module with no `pub` keeps the
+  existing all-exported compatibility rule. Fields remain public, methods stay
+  exported with their receiver type. `pub(pkg)` is `E0202`; `pub` inside a
+  block, on a proof or on a non-declaration is `E0203`; private cross-module
+  use is `E0333` (function), `E0334` (struct) or `E0335` (enum), checked in
+  the module loader before typecheck so C and Wasm agree.
+- **Sorted proof is deliberately small.** The kernel gets one fixed predicate
+  `sorted` on `List<Nat>` (nil and singletons true; otherwise the first
+  adjacent `leq` pair and the rest), growing 3126 -> 3154 formatted lines with
+  no new rule, axiom or trusted hole. `stdlib/mathproof.vel` adds real
+  `fn sorted(xs: List<Int>) -> Bool`, the cons step `sorted_cons` and the
+  counterexample `sorted_unsorted_pair` (`[2, 1]` is not sorted). It does not
+  claim a `sort` or insertion-sort preservation, sorted-output/same-elements,
+  duplicates/multiplicity or general `List<Int>` theorem; those limits are in
+  `docs/proofs.html`.
+- **Text helpers state their byte limits.** `std::text` adds `repeat`,
+  `trim_start`, `trim_end` and `split_lines`; all four use ASCII byte
+  semantics (space, tab, LF, CR only) and document non-positive counts, empty
+  input, trailing LF, bare CR, Unicode whitespace and no size cap. The
+  previously unused clone emitters in Wasm codegen now use `kindOfType(t)` so
+  unused imported structs/enums no longer crash compilation.
+- **Wasm CLI reports the same clean errors as native.** `velith --target wasm`
+  prints runtime `error[E0330]`/`E0331`/`E0332` lines without the generic
+  `internal error: ` prefix and exits 1; a test compares the first line of
+  both CLIs for the same program.
+
 ## D-0189: Checked Int arithmetic, 4096-frame recursion limit and Int induction (v0.84.0)
 
 Date: 2026-12-26. Status: accepted. Spec in `docs/spec/46-checked-integers-recursion-and-int-induction.md`.

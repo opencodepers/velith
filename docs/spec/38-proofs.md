@@ -143,8 +143,10 @@ The trusted base is:
 1. `stdlib/proof.vel` and its fixed reduction definitions for `succ`, `cons`,
    `add`, `mul`, `len`, `append`, `reverse`, `sum`, `sum_pos`, `map_inc`,
    `map_inc2`, `sum_to`, `leq`, the v0.81 Bool operations (`not`, `andb`,
-   `orb`), Int operations (`iadd`, `isub`, `ineg`, `imul`, `ileq`) and Tree
-   model (`leaf()`, `node`, `tsize`, `tsum`, `tmirror`).
+   `orb`), Int operations (`iadd`, `isub`, `ineg`, `imul`, `ileq`), Tree
+   model (`leaf()`, `node`, `tsize`, `tsum`, `tmirror`) and the v0.85
+   `sorted` predicate (true for nil and one element; otherwise the first
+   adjacent `leq` pair and the rest of the list).
 2. The Velith compiler and Wasm runtime used to compile and execute the
    kernel.
 3. The TypeScript loader in `compiler/src/proof.ts` that parses source proof
@@ -156,15 +158,16 @@ There are no other axioms. The kernel's rules are the proof rules; the
 reduction table is the trusted definition of the spec functions. The kernel
 is not formally verified: its own correctness is trusted, and the compiler
 that compiles it is trusted. The formatted kernel is larger than the
-"few hundred lines" goal (2970 lines in v0.81; 2347 after v0.73; 2220 before
-v0.73), so its size is reported honestly as part of the trusted base. No
-axioms and no trusted holes were added for Bool, Int or Tree.
+"few hundred lines" goal (3154 lines in v0.85; 3126 in v0.84; 2970 lines in
+v0.81; 2347 after v0.73; 2220 before v0.73), so its size is reported honestly
+as part of the trusted base. No axioms and no trusted holes were added for
+Bool, Int, Tree or sorted lists.
 
 ## 38.5 The maths library
 
 `stdlib/mathproof.vel` defines real Velith spec functions (`append`,
-`reverse`, `sum`, `sum_pos`, `map_inc`, `map_inc2`, `add`, `mul`, `leq`) and
-16 kernel-checked theorems:
+`reverse`, `sum`, `sum_pos`, `map_inc`, `map_inc2`, `add`, `mul`, `leq`,
+`sorted` from v0.85) and 18 kernel-checked theorems:
 
 - `append_nil`, `append_cons`, `append_assoc`, `len_append`
 - `reverse_append`, `reverse_reverse`, `len_reverse`
@@ -174,16 +177,23 @@ axioms and no trusted holes were added for Bool, Int or Tree.
 - `sum_pos_ge_len`: `forall xs: List<Nat>. exists k: Nat. sum_pos(xs) == add(len(xs), k)`.
   The naive `sum >= len` is false for `[0]`; `sum_pos` adds 1 per element.
 - `mul_distrib`: `a * (b + c) == a*b + a*c`
+- `sorted_cons` (v0.85): `forall x: Nat. forall y: Nat. forall ys: List<Nat>. andb(leq(x, y), sorted(cons(y, ys))) == true -> sorted(cons(x, cons(y, ys))) == true`;
+  the cons step that says prepending `x` to a sorted list whose head is at
+  least `x` keeps the list sorted.
+- `sorted_unsorted_pair` (v0.85): `sorted(cons(2, cons(1, nil))) == false`,
+  the checked counterexample that the predicate rejects `[2, 1]`.
 
 `demos/mathx.vel` adds `leq_n_add` and `sum_to_ge_n` for the demo loop
-`sum_to` (2 theorems, 13 steps). Together `velith prove` checks **18
-theorems, 180 steps** for those two files (44 theorems, 360 steps with the v0.73 animation library and example; chapter 43). No lemma without a checked proof can be used: an
+`sum_to` (2 theorems, 13 steps). Together `velith prove` checks **20
+theorems, 183 steps** for those two files (49 theorems, 376 steps with the v0.73 animation library and example; chapter 43). No lemma without a checked proof can be used: an
 unproved or later theorem is rejected with P008.
 
-Not proved: a `sort` ordered/same-elements theorem (no `sort` spec lemma
-exists), anything over `List<Int>`, `List<Bool>` or `List<Tree>`, and general
-Int induction or commutativity (v0.81 Int proofs are rewrite/constant-folding
-laws).
+Sorted lists (v0.85): only the `sorted` predicate, the `sorted_cons` cons
+step and the `[2, 1]` counterexample are checked. A `sort` or insertion-sort
+preservation theorem, a sorted-output/same-elements theorem and anything over
+`List<Int>`, `List<Bool>` or `List<Tree>` are not proved. General Int
+multiplication laws and general enum induction remain open (Int addition
+commutativity is proved since v0.84).
 
 ## 38.6 Commands
 
@@ -204,7 +214,7 @@ It exits 0 only when all theorems check. `--json` emits
 or `{ "ok": false, "code": ..., ... }`. `--quiet` prints nothing on success.
 
 For the combined maths library and demo, a representative run reports
-18 theorems, 180 steps, about 90–130 ms checker time after 75–100 ms kernel
+20 theorems, 183 steps, about 130–190 ms checker time after 75–180 ms kernel
 compile (timings vary per run). `stdlib/proof.vel` is compiled to Wasm once
 per process and reused for all theorems.
 
@@ -222,7 +232,7 @@ function code, its description, the proof, or a claim line makes the check
 fail with `P012` naming the drifted claim (for example `code sum_to`,
 `description sum_to`, `proof leq_n_add`, or `step leq_n_add/base>body`).
 Generated files are committed next to the source:
-`stdlib/mathproof.explain.txt` (227 claims, 16 theorems) and
+`stdlib/mathproof.explain.txt` (238 claims, 18 theorems) and
 `demos/mathx.explain.txt` (21 claims, 2 theorems).
 
 ## 38.8 Runtime bridge (testing, not proof)
@@ -258,7 +268,9 @@ or machine arithmetic.
   at 4096 frames (E0332), but no theorem covers machine overflow, stack
   depth, allocation, bounds or aliasing.
 - No concurrency reasoning: no threads, races, atomics or async.
-- No sorting theorem (see 38.5).
+- No sorting algorithm theorem (see 38.5): only the `sorted` predicate,
+  `sorted_cons` and the `[2, 1]` counterexample are checked; no `sort` or
+  insertion-sort preservation, sorted-output or same-elements theorem exists.
 - v0.81 added `Bool`, `Int` and `Tree` laws. v0.82 adds real recursive
   enums, so the `wide_tree_size_mirror` and `wide_tree_sum_mirror` proofs in
   `stdlib/wideproof.vel` are now checked against the compiled enum `Tree`
@@ -279,7 +291,7 @@ or machine arithmetic.
 
 ## 38.10 Tests and gates
 
-`compiler/tests/v065.test.ts` covers: 18 theorems / 180 steps check; human,
+`compiler/tests/v065.test.ts` covers: 20 theorems / 183 steps check; human,
 JSON and quiet prove output; six negative cases (false statement P004,
 missing induction case P005, bad induction hypothesis P006, unavailable fact
 P002, unproved lemma P008, dependency cycle P008) with exit 1 and messages;
@@ -448,9 +460,11 @@ proofs from the v0.81 kernel-model marker onto a compiled Velith enum.
   six-file proof run still checks 62 theorems / 467 steps.
 - **Honest limits.** Only `Tree` has a kernel proof type and induction rule;
   there is no generic enum induction or arbitrary-enum theorem language, no
-  `List<Tree>` lemmas and no sorted-list theorem. v0.84 adds `int_induction`
-  and proves `wide_int_add_comm` (`iadd(a, b) == iadd(b, a)`); general
-  multiplication commutativity and general enum induction remain open. The
+  `List<Tree>` lemmas and no general sorted-list or sorting algorithm theorem
+  (v0.85 adds only the `sorted` predicate, `sorted_cons` and the `[2, 1]`
+  counterexample). v0.84 adds `int_induction` and proves `wide_int_add_comm`
+  (`iadd(a, b) == iadd(b, a)`); general multiplication commutativity and
+  general enum induction remain open. The
   model bridge checks source shape and equations, not C
   or Wasm execution, memory safety, deep recursion stack use or allocation
   cost; recursive enum values are finite immutable trees, and a mutable
@@ -486,9 +500,10 @@ integer sums to ordered non-literal terms plus one constant, and grows from
 125 claims and 11 theorems; with `examples/walletproof.vel` the pair checks
 14 theorems / 86 steps, and all six proof files check 63 theorems / 480
 steps. Natural-number addition commutativity (`wide_add_comm`, `add_comm`)
-continues to pass. Not proved: a sorted-list lemma (still no `List<Int>`,
-`List<Bool>` or `List<Tree>` lemmas), general enum induction and general Int
-multiplication laws. The kernel `Int` is signed mathematical arithmetic; the
+continues to pass. Not proved: a full sorted-list or sorting algorithm
+lemma (v0.85 adds only `sorted_cons` and the `[2, 1]` counterexample; still
+no `List<Int>`, `List<Bool>` or `List<Tree>` lemmas), general enum induction
+and general Int multiplication laws. The kernel `Int` is signed mathematical arithmetic; the
 v0.84 checked machine arithmetic (`E0330` overflow, `E0331` divide/remainder
 by zero) and recursion limit (`E0332`, 4096 frames) are runtime rules covered
 by `compiler/tests/v084.test.ts`, not by theorems. See spec chapter 46.

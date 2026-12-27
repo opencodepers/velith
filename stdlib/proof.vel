@@ -461,6 +461,12 @@ fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {
         }
         return unary_ty(t, "List<Nat>", "List<Nat>", vars)
     }
+    if h == "sorted" {
+        if n != 1 {
+            return "ERR:sorted expects 1 argument"
+        }
+        return unary_ty(t, "List<Nat>", "Bool", vars)
+    }
     if h == "append" {
         if n != 2 {
             return "ERR:append expects 2 arguments"
@@ -905,6 +911,25 @@ fn norm_reverse(a: Sexp) -> Sexp {
     return mk_app("reverse", x)
 }
 
+// v0.85 fixed sorted-list predicate: true for nil and one element; for two or
+// more elements it checks the first pair and the rest of the list.
+fn norm_sorted(a: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if is_nil(x) {
+        return mk_bool(true)
+    }
+    if head(x) == "cons" {
+        let rest = arg(x, 2)
+        if is_nil(rest) {
+            return mk_bool(true)
+        }
+        if head(rest) == "cons" {
+            return norm_andb(norm_leq(arg(x, 1), arg(rest, 1)), norm_sorted(rest))
+        }
+    }
+    return mk_app("sorted", x)
+}
+
 fn norm_sum(a: Sexp) -> Sexp {
     let x = norm_term(a)
     if is_nil(x) {
@@ -1294,6 +1319,9 @@ fn norm_term(t: Sexp) -> Sexp {
     }
     if h == "tmirror" {
         return norm_tmirror(arg(t, 1))
+    }
+    if h == "sorted" {
+        return norm_sorted(arg(t, 1))
     }
     if h == "succ" {
         return norm_succ(norm_term(arg(t, 1)))

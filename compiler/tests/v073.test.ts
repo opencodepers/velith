@@ -50,12 +50,12 @@ test("v0.73 animation proofs check and keep the 18 maths theorems green", () => 
     join(root, "demos/mathx.vel"),
     join(root, "examples/animproof.vel"),
   ]);
-  assert.equal(all.theorems.length, 49);
-  assert.equal(all.totalSteps, 394);
+  assert.equal(all.theorems.length, 51);
+  assert.equal(all.totalSteps, 397);
   // The original maths library and demo are unchanged.
   const old = provePaths([join(root, "stdlib/mathproof.vel"), join(root, "demos/mathx.vel")]);
-  assert.equal(old.theorems.length, 18);
-  assert.equal(old.totalSteps, 180);
+  assert.equal(old.theorems.length, 20);
+  assert.equal(old.totalSteps, 183);
 
   const human = runProve(["../stdlib/animproof.vel"]);
   assert.equal(human.status, 0, human.stderr);
@@ -235,13 +235,13 @@ test("v0.73 specs, demo blocks, package wiring and release notes are wired", () 
     }
   }
   const proofs = read("docs/proofs.html");
-  for (const needle of ["Real animation checker output", "Animation and running fixed-point promises: proven and only tested", "31 theorems, 214 steps", "49 theorems, 394 steps", "stdlib/animproof", "only tested"]) {
+  for (const needle of ["Real animation checker output", "Animation and running fixed-point promises: proven and only tested", "31 theorems, 214 steps", "51 theorems, 397 steps", "stdlib/animproof", "only tested"]) {
     assert.ok(proofs.includes(needle), "proofs page covers " + needle);
   }
   const pkg = JSON.parse(read("compiler/package.json"));
   assert.ok(pkg.scripts.prove.includes("animproof.vel") && pkg.scripts.explain.includes("animproof.vel"));
   assert.ok(pkg.scripts["test:proof"].includes("v073.test.ts"));
-  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.84.0"));
+  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.85.0"));
   const decisions = read("DECISIONS.md");
   for (const id of ["D-0143:", "D-0144:", "D-0145:", "D-0146:"]) assert.ok(decisions.includes("## " + id), "DECISIONS has " + id);
   const changelog = read("CHANGELOG.md");
@@ -251,5 +251,5 @@ test("v0.73 specs, demo blocks, package wiring and release notes are wired", () 
   }
   assert.ok(read("CHANGELOG.md").includes("## [0.82.0]"), "CHANGELOG has 0.82.0 heading");
   const built = read("docs/built-data.js");
-  assert.ok((built.includes('"version": "0.84.0"') || built.includes('"version":"0.84.0"')) && built.includes('"entryCount": 34'), "built data is 0.84.0 with 34 entries");
+  assert.ok((built.includes('"version": "0.85.0"') || built.includes('"version":"0.85.0"')) && built.includes('"entryCount": 34'), "built data is 0.85.0 with 34 entries");
 });
