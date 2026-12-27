@@ -2,6 +2,14 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0191: OpenHunts Club badge sits in every real page footer (docs site, 2026-12-27)
+
+Date: 2026-12-27. Status: accepted.
+
+- **Official snippet, small fixed display.** Every real page footer uses the OpenHunts embed snippet: link `https://openhunts.com`, title `OpenHunts Club`, official image `https://cdn.openhunts.com/badges/club.webp`, alt `OpenHunts Club Member`, original 486x105 attributes, `target="_blank"` with `rel="noopener noreferrer"` and no nofollow. CSS fixes the display at 195x42 so the badge is one quiet line and keeps its aspect ratio (no layout shift).
+- **One badge only, footer links stay in place.** Standard footers put the badge on its own wrapped line; the home footer puts it under the existing Launch Llama badge in the brand column; the learn, start and sheets footers give it a full-width row while their controls stay on their lines. No other directory badge is added. The 11 redirect stubs have no footer and stay unchanged. `docs/made.html` builds its footer at run time in Wasm, so the badge is added in `demos/made.vel`, `docs/demos/made.wasm` and `docs/demos/made.vel` are rebuilt, and `docs/built-data.js` is refreshed for the new Wasm size and made source line count.
+- **Checked on every real page.** `scripts/check_site.mjs` requires exactly one official OpenHunts link inside every real footer (and checks `demos/made.vel` for the runtime made page), checks the href target, new tab, rel without nofollow, title, image URL, alt and 486x105 attributes, checks the 195px CSS and no filter, and fails when any footer lacks the badge.
+
 ## D-0190: Site frontage moves to v0.84.0 with the shipped release (docs site v0.84.0, 2026-12-26)
 
 Date: 2026-12-26. Status: accepted.
