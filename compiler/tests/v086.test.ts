@@ -23,8 +23,8 @@ function firstLine(text: string): string {
 
 test("v0.86 Int multiplication laws are proved and false multiplication claims are rejected", () => {
   const checked = provePaths([join(root, "stdlib/wideproof.vel")]);
-  assert.equal(checked.theorems.length, 34);
-  assert.equal(checked.totalSteps, 159);
+  assert.equal(checked.theorems.length, 48);
+  assert.equal(checked.totalSteps, 197);
   const byName = new Map(checked.theorems.map((t) => [t.name, t]));
   for (const name of [
     "wide_int_mul_comm",
@@ -45,10 +45,10 @@ test("v0.86 Int multiplication laws are proved and false multiplication claims a
   const human = runCli(["prove", "../stdlib/wideproof.vel"]);
   assert.equal(human.status, 0, human.stderr);
   assert.match(human.stdout, /wide_int_mul_comm about wide_imul - 13 steps/);
-  assert.match(human.stdout, /checked 34 theorem\(s\), 159 step\(s\)/);
+  assert.match(human.stdout, /checked 48 theorem\(s\), 197 step\(s\)/);
   const explain = runCli(["explain", "--check", "../stdlib/wideproof.vel"]);
   assert.equal(explain.status, 0, explain.stderr);
-  assert.match(explain.stdout, /wideproof\.explain\.txt: 281 claims, 34 theorem\(s\)/);
+  assert.match(explain.stdout, /wideproof\.explain\.txt: 365 claims, 48 theorem\(s\)/);
 
   const dir = mkdtempSync(join(tmpdir(), "velith-v086-mul-"));
   try {

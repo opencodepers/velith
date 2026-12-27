@@ -588,3 +588,176 @@ proof wide_plist_len_two about plen {
     theorem plen(pcons(7, pcons(8, pnil()))) == 2
     step main: plen(pcons(7, pcons(8, pnil()))) == 2 by reduce
 }
+
+// v0.89: a second user enum in the same proof file, with a Bool field.
+enum BList {
+    BNil,
+    BCons(Bool, BList),
+}
+
+// Number of BList cells (model function over a Bool-field enum).
+fn blen(xs: BList) -> Int {
+    return match xs {
+        BList::BNil => 0,
+        BList::BCons(_, rest) => 1 + blen(rest),
+    }
+}
+
+// Append two BList values, keeping each Bool field.
+fn bappend(a: BList, b: BList) -> BList {
+    return match a {
+        BList::BNil => b,
+        BList::BCons(flag, rest) => BList::BCons(flag, bappend(rest, b)),
+    }
+}
+
+// First flag of a BList, or the default when empty (Bool field and Bool parameter).
+fn bfirst(xs: BList, d: Bool) -> Bool {
+    return match xs {
+        BList::BNil => d,
+        BList::BCons(flag, _) => flag,
+    }
+}
+
+// User-enum induction on BList with a Bool payload field.
+proof wide_blist_len_append about bappend {
+    theorem forall a: BList. forall b: BList. blen(bappend(a, b)) == iadd(blen(a), blen(b))
+    step base: forall b: BList. blen(bappend(bnil(), b)) == iadd(blen(bnil()), blen(b)) by intro {
+        given b: BList
+        step body: blen(bappend(bnil(), b)) == iadd(blen(bnil()), blen(b)) by reduce
+    }
+    step step: forall f: Bool. forall c: BList. (forall b: BList. blen(bappend(c, b)) == iadd(blen(c), blen(b))) -> (forall b: BList. blen(bappend(bcons(f, c), b)) == iadd(blen(bcons(f, c)), blen(b))) by intro {
+        given f: Bool
+        given c: BList
+        assume ih: forall b: BList. blen(bappend(c, b)) == iadd(blen(c), blen(b))
+        step inner: forall b: BList. blen(bappend(bcons(f, c), b)) == iadd(blen(bcons(f, c)), blen(b)) by intro {
+            given b: BList
+            step h: blen(bappend(c, b)) == iadd(blen(c), blen(b)) by forall_elim using ih with b
+            step marker: iadd(iadd(blen(c), blen(b)), 1) == iadd(iadd(blen(c), blen(b)), 1) by refl
+            step body: blen(bappend(bcons(f, c), b)) == iadd(blen(bcons(f, c)), blen(b)) by subst using h, marker
+        }
+    }
+    step main: forall a: BList. forall b: BList. blen(bappend(a, b)) == iadd(blen(a), blen(b)) by enum_induction using base, step
+}
+
+// A concrete Bool-field reduction through the schema.
+proof wide_blist_first about bfirst {
+    theorem forall d: Bool. bfirst(bcons(true, bnil()), d) == true
+    step main: forall d: Bool. bfirst(bcons(true, bnil()), d) == true by intro {
+        given d: Bool
+        step body: bfirst(bcons(true, bnil()), d) == true by reduce
+    }
+}
+
+// v0.89: two user enums in one proof file; BList appears in the proof, while
+// enum_induction picks PList from the goal type.
+proof wide_two_enums about plen {
+    theorem forall a: PList. forall b: BList. plen(a) == plen(a)
+    step base: forall b: BList. plen(pnil()) == plen(pnil()) by intro {
+        given b: BList
+        step body: plen(pnil()) == plen(pnil()) by refl
+    }
+    step step: forall v: Int. forall c: PList. (forall b: BList. plen(c) == plen(c)) -> (forall b: BList. plen(pcons(v, c)) == plen(pcons(v, c))) by intro {
+        given v: Int
+        given c: PList
+        assume ih: forall b: BList. plen(c) == plen(c)
+        step inner: forall b: BList. plen(pcons(v, c)) == plen(pcons(v, c)) by intro {
+            given b: BList
+            step body: plen(pcons(v, c)) == plen(pcons(v, c)) by refl
+        }
+    }
+    step main: forall a: PList. forall b: BList. plen(a) == plen(a) by enum_induction using base, step
+}
+
+// v0.89 Int division edge-case laws: zero dividend, self divisor, unit divisors
+// and negative divisor signs under truncation toward zero.
+proof wide_int_div_zero_dividend about wide_imul {
+    theorem forall n: Nat. idiv(0, ipos(succ(n))) == 0
+    step main: forall n: Nat. idiv(0, ipos(succ(n))) == 0 by intro {
+        given n: Nat
+        step body: idiv(0, ipos(succ(n))) == 0 by reduce
+    }
+}
+
+proof wide_int_rem_zero_dividend about wide_imul {
+    theorem forall n: Nat. irem(0, ipos(succ(n))) == 0
+    step main: forall n: Nat. irem(0, ipos(succ(n))) == 0 by intro {
+        given n: Nat
+        step body: irem(0, ipos(succ(n))) == 0 by reduce
+    }
+}
+
+proof wide_int_div_self_pos about wide_imul {
+    theorem forall n: Nat. idiv(ipos(succ(n)), ipos(succ(n))) == 1
+    step main: forall n: Nat. idiv(ipos(succ(n)), ipos(succ(n))) == 1 by intro {
+        given n: Nat
+        step body: idiv(ipos(succ(n)), ipos(succ(n))) == 1 by reduce
+    }
+}
+
+proof wide_int_rem_self_pos about wide_imul {
+    theorem forall n: Nat. irem(ipos(succ(n)), ipos(succ(n))) == 0
+    step main: forall n: Nat. irem(ipos(succ(n)), ipos(succ(n))) == 0 by intro {
+        given n: Nat
+        step body: irem(ipos(succ(n)), ipos(succ(n))) == 0 by reduce
+    }
+}
+
+proof wide_int_div_neg_divisor_law about wide_imul {
+    theorem forall n: Nat. forall a: Int. idiv(a, ineg(ipos(succ(n)))) == ineg(idiv(a, ipos(succ(n))))
+    step main: forall n: Nat. forall a: Int. idiv(a, ineg(ipos(succ(n)))) == ineg(idiv(a, ipos(succ(n)))) by intro {
+        given n: Nat
+        given a: Int
+        step body: idiv(a, ineg(ipos(succ(n)))) == ineg(idiv(a, ipos(succ(n)))) by reduce
+    }
+}
+
+proof wide_int_rem_neg_divisor_law about wide_imul {
+    theorem forall n: Nat. forall a: Int. irem(a, ineg(ipos(succ(n)))) == irem(a, ipos(succ(n)))
+    step main: forall n: Nat. forall a: Int. irem(a, ineg(ipos(succ(n)))) == irem(a, ipos(succ(n))) by intro {
+        given n: Nat
+        given a: Int
+        step body: irem(a, ineg(ipos(succ(n)))) == irem(a, ipos(succ(n))) by reduce
+    }
+}
+
+proof wide_int_div_by_one about wide_imul {
+    theorem forall a: Int. idiv(a, 1) == a
+    step main: forall a: Int. idiv(a, 1) == a by intro {
+        given a: Int
+        step body: idiv(a, 1) == a by reduce
+    }
+}
+
+proof wide_int_rem_by_one about wide_imul {
+    theorem forall a: Int. irem(a, 1) == 0
+    step main: forall a: Int. irem(a, 1) == 0 by intro {
+        given a: Int
+        step body: irem(a, 1) == 0 by reduce
+    }
+}
+
+proof wide_int_div_by_neg_one about wide_imul {
+    theorem forall a: Int. idiv(a, -1) == ineg(a)
+    step main: forall a: Int. idiv(a, -1) == ineg(a) by intro {
+        given a: Int
+        step body: idiv(a, -1) == ineg(a) by reduce
+    }
+}
+
+proof wide_int_rem_by_neg_one about wide_imul {
+    theorem forall a: Int. irem(a, -1) == 0
+    step main: forall a: Int. irem(a, -1) == 0 by intro {
+        given a: Int
+        step body: irem(a, -1) == 0 by reduce
+    }
+}
+
+proof wide_int_rem_bounds_neg about wide_imul {
+    theorem forall n: Nat. forall a: Int. andb(ileq(irem(a, ineg(ipos(succ(n)))), ipos(succ(n))), ileq(ineg(ipos(succ(n))), irem(a, ineg(ipos(succ(n)))))) == true
+    step main: forall n: Nat. forall a: Int. andb(ileq(irem(a, ineg(ipos(succ(n)))), ipos(succ(n))), ileq(ineg(ipos(succ(n))), irem(a, ineg(ipos(succ(n)))))) == true by intro {
+        given n: Nat
+        given a: Int
+        step body: andb(ileq(irem(a, ineg(ipos(succ(n)))), ipos(succ(n))), ileq(ineg(ipos(succ(n))), irem(a, ineg(ipos(succ(n)))))) == true by reduce
+    }
+}

@@ -1831,9 +1831,9 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// Site frontage is v0.88.0; compiler and docs release is v0.88.0.
+// Site frontage is v0.88.0; compiler and docs release is v0.89.0.
 ok(SITE_RELEASE === "0.88.0", "scripts/check_site.mjs", "site release constant is not 0.88.0");
-ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.88.0", "compiler/package.json", "compiler version must be 0.88.0 for this release");for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
+ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.89.0", "compiler/package.json", "compiler version must be 0.89.0 for this release");for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
   ok(text.includes("v0.78.1") || text.includes("0.78.1"), rel, "release notes, spec or docs do not mention site release 0.78.1");
   ok(text.includes("v0.78.2") || text.includes("0.78.2"), rel, "release notes, spec or docs do not mention site release 0.78.2");
@@ -1866,7 +1866,7 @@ ok(fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("45-immersive.md
 ok(fs.readFileSync("README.md", "utf8").includes("45-immersive.md"), "README.md", "README spec list does not link 45-immersive.md");
 const readmeText = fs.readFileSync("README.md", "utf8");
 const readmeFlat = readmeText.replace(/^\s*>\s?/gm, "").replace(/\s+/g, " ");
-ok(/Status: early development[^\n]*v0\.88\.0/.test(readmeText) && readmeText.includes("27 December 2026"), "README.md", "README status header does not name v0.88.0 and its release date");
+ok(/Status: early development[^\n]*v0\.89\.0/.test(readmeText) && readmeText.includes("27 December 2026"), "README.md", "README status header does not name v0.89.0 and its release date");
 ok(!readmeText.includes("v0.71.0"), "README.md", "README still carries the stale v0.71.0 status");
 ok(readmeText.includes("https://github.com/opencodepers/velith/releases") && readmeText.includes("[CHANGELOG](CHANGELOG.md)"), "README.md", "README header does not link releases and CHANGELOG");
 ok(readmeText.includes("examples/treefold.vel") && readmeText.includes("tree size 4 fold 10 mirrored fold 10"), "README.md", "README does not show the runnable recursive enum example and its real output");
@@ -1947,6 +1947,13 @@ ok(spec50.includes("enum_induction") && spec50.includes("wide_plist_len_append")
 ok(fs.readFileSync(path.join(docs, "docs", "spec", "50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md"), "utf8") === spec50, "docs/docs/spec/50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md", "spec 50 mirror is not byte-identical");
 ok(fs.readFileSync("docs/spec/README.md", "utf8").includes("50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md") && fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md"), "docs/spec/README.md", "spec index does not list chapter 50");
 ok(readmeText.includes("50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md"), "README.md", "README docs list does not link spec 50");
+const spec51Path = path.join(docs, "spec", "51-multi-enum-bool-schema-int-edges-product-e0340-repl-type.md");
+const spec51 = fs.readFileSync(spec51Path, "utf8");
+ok(spec51.includes("wide_two_enums") && spec51.includes("wide_int_rem_bounds_neg") && spec51.includes("sum_map_inc") && spec51.includes("E0340") && spec51.includes(":type <expr>") && spec51.includes("general unconstrained enum induction") && spec51.includes("no Int floor/ceil"), "docs/spec/51-multi-enum-bool-schema-int-edges-product-e0340-repl-type.md", "spec 51 is missing v0.89 schema, Int edge, product, E0340 or REPL type rules");
+ok(fs.readFileSync(path.join(docs, "docs", "spec", "51-multi-enum-bool-schema-int-edges-product-e0340-repl-type.md"), "utf8") === spec51, "docs/docs/spec/51-multi-enum-bool-schema-int-edges-product-e0340-repl-type.md", "spec 51 mirror is not byte-identical");
+ok(fs.readFileSync("docs/spec/README.md", "utf8").includes("51-multi-enum-bool-schema-int-edges-product-e0340-repl-type.md") && fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("51-multi-enum-bool-schema-int-edges-product-e0340-repl-type.md"), "docs/spec/README.md", "spec index does not list chapter 51");
+ok(readmeText.includes("51-multi-enum-bool-schema-int-edges-product-e0340-repl-type.md"), "README.md", "README docs list does not link spec 51");
+ok(fs.readFileSync("docs/spec/16-error-handling.md", "utf8").includes("E0340") && fs.readFileSync("docs/spec/07-toolchain.md", "utf8").includes(":type <expr>") && fs.readFileSync("docs/spec/13-apps-and-stdlib.md", "utf8").includes("product_zero_elem") && fs.readFileSync("docs/spec/38-proofs.md", "utf8").includes("wide_two_enums"), "docs/spec", "spec chapters 07/13/16/38 are missing v0.89 REPL, stdlib, error or proof rules");
 const spec38Now87 = fs.readFileSync("docs/spec/38-proofs.md", "utf8");
 ok(spec38Now87 === fs.readFileSync("docs/docs/spec/38-proofs.md", "utf8") && spec38Now87.includes("3379") && spec38Now87.includes("wide_chain_len_append") && spec38Now87.includes("23 theorems / 136 steps") && spec38Now87.includes("77 theorems / 539 steps") && spec38Now87.includes("chain_induction") && spec38Now87.includes("general enum induction is not finished"), "docs/spec/38-proofs.md", "spec 38 or its mirror is missing v0.87 counts or is not byte-identical");
 ok(fs.readFileSync("docs/spec/07-toolchain.md", "utf8").includes("velith repl [--wasm]") && fs.readFileSync("docs/spec/16-error-handling.md", "utf8").includes("E0338") && fs.readFileSync("docs/spec/13-apps-and-stdlib.md", "utf8").includes("text::replace_all"), "docs/spec", "spec chapters 07/13/16 are missing v0.87 REPL, E0338 or text rules");

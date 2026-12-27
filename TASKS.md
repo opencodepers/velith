@@ -1,5 +1,16 @@
 # Tasks
 
+## Release v0.89.0 Multi-enum/Bool schema, Int edge cases, product and sum_map_inc, E0340 and REPL :type (2026-12-27)
+
+- [x] Kernel bounded schema extended to several independent user enums and `Bool` fields/params/returns/literals with owner checks and globally unique constructor terms; `BList`, `blen`, `bappend`, `bfirst`, `wide_blist_len_append` (8 steps), `wide_blist_first` (2), `wide_two_enums` (6); P013 drift test; exact limits rewritten in spec chapters 50 and 51 (general enum induction still open).
+- [x] Int `idiv`/`irem` reductions for negative syntactic divisors, zero dividend, self divisor and unit divisors; eleven edge theorems (2 steps each) including `wide_int_rem_bounds_neg`; false `idiv(7, 0) == 0` and `irem(7, 0) == 0` fail `P004`; runtime rules `E0331`/`E0330`, `MIN % -1 == 0`, truncation and Float-only floor/ceil stated and tested on C/Wasm.
+- [x] `stdlib/mathproof.vel` runtime `product` plus kernel `product` and proofs `product_nil` (1), `product_zero_elem` (2), `product_single` (2), `sum_map_inc` (21); limits written; C/Wasm runtime tests.
+- [x] `E0340` same-scope mutable redeclaration diagnostic with identical message, help and name span on C and Wasm; duplicate `var out` declaration in `stdlib/sig.vel` removed; spec chapter 16 row.
+- [x] REPL `:type <expr>` with stored definitions/bindings, error recovery, help/unknown-command updates; piped C and Wasm tests.
+- [x] `compiler/tests/v089.test.ts` 6 tests (502 total), version 0.89.0, kernel 4148 formatted lines, wideproof 48/197 (365 claims), mathproof 24/220 (308 claims), six files 108/650, generated proof/built/gallery/playground data rebuilt, specs 50/51 and 07/13/16/38 plus mirrors, README, ROADMAP, PROGRESS, DECISIONS D-0198, full checks green (site frontage left at v0.88.0).
+- [x] Release v0.89.0: PR, merge on green, delete branch, tag, GitHub release with tar.gz, zip and SHA256SUMS; verify through API; write `website-update-v0.89.0.md`.
+- Left open: general unconstrained enum induction (mutual recursion, type parameters, Nat/String/List fields, nested patterns, `if`/arbitrary expressions in model functions); `product_append`/`product_reverse` and Nat multiplication associativity/commutativity; machine overflow proof; debugger (no gdb/lldb/clang DWARF verification in this VM); browser WebGL check SKIPPED in this VM (missing Chromium libraries, no root).
+
 ## Site patch: v0.88.0 frontage update (2026-12-27)
 
 - [x] Apply `website-update-v0.88.0.md`: `docs/site-version.js`, every static `data-velith-version` label and the listed current-release prose read v0.88.0; historical v0.87 prose stays.

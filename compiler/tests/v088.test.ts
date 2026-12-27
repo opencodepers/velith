@@ -30,8 +30,8 @@ function firstLine(text: string): string {
 
 test("v0.88 user enum schema induction, Int division and ordering laws are proved; false claims and drifted schemas are rejected", () => {
   const wide = provePaths([join(root, "stdlib/wideproof.vel")]);
-  assert.equal(wide.theorems.length, 34);
-  assert.equal(wide.totalSteps, 159);
+  assert.equal(wide.theorems.length, 48);
+  assert.equal(wide.totalSteps, 197);
   const byName = new Map(wide.theorems.map((t) => [t.name, t]));
   for (const name of [
     "wide_int_div_rem_pos",
@@ -53,20 +53,20 @@ test("v0.88 user enum schema induction, Int division and ordering laws are prove
   assert.equal(plist.steps, 8);
 
   const math = provePaths([join(root, "stdlib/mathproof.vel")]);
-  assert.equal(math.theorems.length, 20);
-  assert.equal(math.totalSteps, 194);
+  assert.equal(math.theorems.length, 24);
+  assert.equal(math.totalSteps, 220);
   assert.ok(math.theorems.some((t) => t.name === "sum_append"));
   assert.ok(math.theorems.some((t) => t.name === "sum_reverse"));
 
   const human = runCli(["prove", "../stdlib/mathproof.vel", "../stdlib/wideproof.vel"]);
   assert.equal(human.status, 0, human.stderr);
   assert.match(human.stdout, /wide_plist_len_append about pappend - 8 steps/);
-  assert.match(human.stdout, /checked 54 theorem\(s\), 353 step\(s\)/);
+  assert.match(human.stdout, /checked 72 theorem\(s\), 417 step\(s\)/);
 
   const explain = runCli(["explain", "--check", "../stdlib/mathproof.vel", "../stdlib/wideproof.vel"]);
   assert.equal(explain.status, 0, explain.stderr);
-  assert.match(explain.stdout, /mathproof\.explain\.txt: 268 claims, 20 theorem\(s\)/);
-  assert.match(explain.stdout, /wideproof\.explain\.txt: 281 claims, 34 theorem\(s\)/);
+  assert.match(explain.stdout, /mathproof\.explain\.txt: 308 claims, 24 theorem\(s\)/);
+  assert.match(explain.stdout, /wideproof\.explain\.txt: 365 claims, 48 theorem\(s\)/);
   const wideExplain = read("stdlib/wideproof.explain.txt");
   const mathExplain = read("stdlib/mathproof.explain.txt");
   assert.match(wideExplain, /Theorem wide_plist_len_append/);

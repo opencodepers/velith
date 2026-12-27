@@ -36,6 +36,22 @@ phases.
 - A release is made only when CI passes.
 - Unfinished features are marked experimental in the release notes.
 
-Recent release: **v0.88.0 (27 December 2026)** adds a bounded user enum schema (`enum_induction`, `PList` in `stdlib/wideproof.vel`, `wide_plist_len_append`; general enum induction stays open with exact limits in spec 50), Int division/remainder/ordering laws with `P004` false-claim evidence, `sum_append`/`sum_reverse` list lemmas, the `E0339` same-scope shadow diagnostic and persistent REPL history with `:save`/`:load`. Earlier: **v0.87.0 (27 December 2026)** added the fixed `Chain` proof type with `chain_induction`, five Int laws, `std::text` helpers, `E0338` and the line-based `velith repl`.
+Recent release: **v0.89.0 (27 December 2026)** extends the bounded user enum schema to several independent enums and `Bool` (`BList`, `wide_two_enums`; general enum induction stays open with exact limits in spec chapters 50 and 51), adds the Int division/remainder edge laws and runtime rules (`E0331` zero divisor, `E0330` overflow, false `idiv(7, 0) == 0`/`irem(7, 0) == 0` fail `P004`; no Int floor/ceil operators), adds `product` and `sum_map_inc` to `stdlib/mathproof.vel`, the `E0340` same-scope mutable redeclaration diagnostic and REPL `:type <expr>`. Earlier: **v0.88.0 (27 December 2026)** added a bounded user enum schema (`enum_induction`, `PList`, `wide_plist_len_append`), Int division/remainder/ordering laws, `sum_append`/`sum_reverse`, `E0339` and persistent REPL history with `:save`/`:load`; **v0.87.0** added the fixed `Chain` proof type with `chain_induction`, five Int laws, `std::text` helpers, `E0338` and `velith repl`.
+
+## Open items after v0.89.0
+
+- General unconstrained enum induction: the kernel still has a fixed proof
+  vocabulary and interprets a bounded schema in the certificate. Open cases
+  are mutual recursion, enum type parameters, `Nat`/`String`/`List` fields,
+  nested patterns and `if`/arbitrary expressions in model functions. Next
+  step: model-function equations over arbitrary user functions, not just one
+  structural match.
+- Next stdlib gap after `sum_map_inc`/`product`: `product_append` and
+  `product_reverse` in `stdlib/mathproof.vel`, which need Nat multiplication
+  associativity/commutativity and a `product` recursion over the tail; general
+  `List<Int>` sums and sorting algorithms also stay open.
+- Debugger: planned, no gdb/lldb/clang DWARF verification in this VM.
+- Machine overflow/wraparound proof and a proof that checked machine
+  arithmetic matches the kernel Int model.
 
 See [CHANGELOG.md](CHANGELOG.md) for released changes.

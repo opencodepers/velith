@@ -10,6 +10,9 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { CompileError, formatDiagnostic } from "./diagnostics.ts";
 import { VERSION, buildWasm, emitC, runNative, runWasmBytes } from "./driver.ts";
+import { loadProgram } from "./modules.ts";
+import { checkProgram } from "./checker.ts";
+import { resolveFully, typeToString } from "./types.ts";
 
 const HELP = `REPL commands:
   :help    show this help
@@ -19,6 +22,7 @@ const HELP = `REPL commands:
   :history print earlier input lines from the persistent history file
   :save [path]  save definitions and bindings (default .velith-repl-session.json)
   :load [path]  replace definitions and bindings from a saved session
+  :type <expr> print the inferred type of an expression in the current session
 Other lines:
   fn / struct / enum / import / pub declarations are stored for later lines
   let / var declarations are stored and reused
@@ -28,6 +32,9 @@ Back ends:
 Persistence (v0.88):
   history is stored in ~/.velith_repl_history, or VELITH_REPL_HISTORY if set
   :save writes JSON session text; :load validates it with the normal checker
+Inspection (v0.89):
+  :type <expr> compiles the expression with stored definitions and bindings
+  and prints its inferred type without running it
 Limits:
   one-line definitions work; multiline { ... } definitions are collected
   until braces balance; local file imports resolve from the current folder
@@ -158,6 +165,35 @@ function evaluate(opts: { wasm: boolean }, state: ReplState, line: string): void
           process.stdout.write(`${i + 1} ${state.history[i]}\n`);
         }
       }
+    } else if (cmd === ":type") {
+      const rest = trimmed.slice(cmd.length).trim();
+      if (rest.length === 0) {
+        process.stderr.write("error[E0405]: :type needs an expression\n = help: use :type 1 + 2 or :type base\n");
+      } else {
+        const marker = "__repl_type_expr__";
+        const source = assemble(state, [`let ${marker} = ${rest}`]);
+        try {
+          const program = loadProgram(file, source, {});
+          const checked = checkProgram(program);
+          const mainFn = program.items.find((it) => it.kind === "fn" && it.name.name === "main");
+          let shown = false;
+          if (mainFn && mainFn.kind === "fn") {
+            const stmt = mainFn.body.stmts.find(
+              (s) => s.kind === "let" && s.pattern.kind === "name" && s.pattern.name.name === marker,
+            );
+            if (stmt && stmt.kind === "let") {
+              const ty = checked.exprTypes.get(stmt.init);
+              if (ty) {
+                process.stdout.write(`${rest}: ${typeToString(resolveFully(ty))}\n`);
+                shown = true;
+              }
+            }
+          }
+          if (!shown) process.stderr.write(`error[E0405]: could not infer a type for \`${rest}\`\n = help: use a complete Velith expression\n`);
+        } catch (e) {
+          showError(e, source);
+        }
+      }
     } else if (cmd === ":save") {
       const rest = trimmed.slice(cmd.length).trim();
       const path = rest.length > 0 ? resolve(process.cwd(), rest) : defaultSessionFile();
@@ -198,7 +234,7 @@ function evaluate(opts: { wasm: boolean }, state: ReplState, line: string): void
         process.stderr.write(`error[E0405]: cannot load REPL session from \`${path}\`: ${msg}\n = help: use a file written by :save and check the definitions still compile\n`);
       }
     } else {
-      process.stderr.write(`error[E0405]: unknown REPL command \`${cmd}\`\n = help: use :help, :quit, :reset, :show, :history, :save or :load\n`);
+      process.stderr.write(`error[E0405]: unknown REPL command \`${cmd}\`\n = help: use :help, :quit, :reset, :show, :history, :save, :load or :type\n`);
     }
     return;
   }

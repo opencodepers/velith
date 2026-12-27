@@ -51,6 +51,19 @@ fn sum_pos(xs: List<Int>) -> Int {
     return total
 }
 
+// Product of the elements of a list (v0.89). The empty product is 1.
+// Like the other mathproof spec functions it uses Int and assumes non-negative
+// values when read as the kernel Nat/List<Nat> model.
+fn product(xs: List<Int>) -> Int {
+    var total = 1
+    var i = 0
+    while i < len(xs) {
+        total = total * xs[i]
+        i = i + 1
+    }
+    return total
+}
+
 // Map every element to its successor (x + 1).
 fn map_inc(xs: List<Int>) -> List<Int> {
     let out: List<Int> = []
@@ -496,4 +509,59 @@ proof sum_reverse about reverse {
         step body: sum(reverse(cons(x, xs))) == sum(cons(x, xs)) by trans using sa3, cm2s
     }
     step main: forall xs: List<Nat>. sum(reverse(xs)) == sum(xs) by list_induction using base, cons
+}
+
+// Sum after map_inc (v0.89): sum(map_inc(xs)) == sum(xs) + len(xs).
+// Kernel-checked list induction; Nat model only.
+proof sum_map_inc about map_inc {
+    theorem forall xs: List<Nat>. sum(map_inc(xs)) == add(sum(xs), len(xs))
+    step base: sum(map_inc(nil)) == add(sum(nil), len(nil)) by reduce
+    step cons: forall x: Nat. forall xs: List<Nat>. sum(map_inc(xs)) == add(sum(xs), len(xs)) -> sum(map_inc(cons(x, xs))) == add(sum(cons(x, xs)), len(cons(x, xs))) by intro {
+        given x: Nat
+        given xs: List<Nat>
+        assume ih: sum(map_inc(xs)) == add(sum(xs), len(xs))
+        step lhs0: sum(map_inc(cons(x, xs))) == add(succ(x), sum(map_inc(xs))) by reduce
+        step marker1: add(succ(x), sum(map_inc(xs))) == add(succ(x), sum(map_inc(xs))) by refl
+        step lhs1: add(succ(x), sum(map_inc(xs))) == add(succ(x), add(sum(xs), len(xs))) by subst using ih, marker1
+        step lhs: sum(map_inc(cons(x, xs))) == add(succ(x), add(sum(xs), len(xs))) by trans using lhs0, lhs1
+        step lhs_s: add(succ(x), add(sum(xs), len(xs))) == succ(add(x, add(sum(xs), len(xs)))) by reduce
+        step rhs0: add(sum(cons(x, xs)), len(cons(x, xs))) == add(add(x, sum(xs)), succ(len(xs))) by reduce
+        step asr1: forall s2: Nat. add(add(x, sum(xs)), succ(s2)) == succ(add(add(x, sum(xs)), s2)) by forall_elim using add_succ_right with add(x, sum(xs))
+        step asr2: add(add(x, sum(xs)), succ(len(xs))) == succ(add(add(x, sum(xs)), len(xs))) by forall_elim using asr1 with len(xs)
+        step assoc1: forall a2: Nat. forall a3: Nat. add(add(x, a2), a3) == add(x, add(a2, a3)) by forall_elim using add_assoc with x
+        step assoc2: forall a3: Nat. add(add(x, sum(xs)), a3) == add(x, add(sum(xs), a3)) by forall_elim using assoc1 with sum(xs)
+        step assoc3: add(add(x, sum(xs)), len(xs)) == add(x, add(sum(xs), len(xs))) by forall_elim using assoc2 with len(xs)
+        step marker2: succ(add(add(x, sum(xs)), len(xs))) == succ(add(add(x, sum(xs)), len(xs))) by refl
+        step succ_eq: succ(add(add(x, sum(xs)), len(xs))) == succ(add(x, add(sum(xs), len(xs)))) by subst using assoc3, marker2
+        step rhs_s: add(add(x, sum(xs)), succ(len(xs))) == succ(add(x, add(sum(xs), len(xs)))) by trans using asr2, succ_eq
+        step rhs_to_s: add(sum(cons(x, xs)), len(cons(x, xs))) == succ(add(x, add(sum(xs), len(xs)))) by trans using rhs0, rhs_s
+        step s_to_rhs: succ(add(x, add(sum(xs), len(xs)))) == add(sum(cons(x, xs)), len(cons(x, xs))) by sym using rhs_to_s
+        step sum_to_s: sum(map_inc(cons(x, xs))) == succ(add(x, add(sum(xs), len(xs)))) by trans using lhs, lhs_s
+        step body: sum(map_inc(cons(x, xs))) == add(sum(cons(x, xs)), len(cons(x, xs))) by trans using sum_to_s, s_to_rhs
+    }
+    step main: forall xs: List<Nat>. sum(map_inc(xs)) == add(sum(xs), len(xs)) by list_induction using base, cons
+}
+
+// Empty product is one (v0.89).
+proof product_nil about product {
+    theorem product(nil) == 1
+    step main: product(nil) == 1 by reduce
+}
+
+// A zero element makes the product zero (v0.89).
+proof product_zero_elem about product {
+    theorem forall xs: List<Nat>. product(cons(0, xs)) == 0
+    step main: forall xs: List<Nat>. product(cons(0, xs)) == 0 by intro {
+        given xs: List<Nat>
+        step body: product(cons(0, xs)) == 0 by reduce
+    }
+}
+
+// A one-element product is that element (v0.89).
+proof product_single about product {
+    theorem forall x: Nat. product(cons(x, nil)) == x
+    step main: forall x: Nat. product(cons(x, nil)) == x by intro {
+        given x: Nat
+        step body: product(cons(x, nil)) == x by reduce
+    }
 }

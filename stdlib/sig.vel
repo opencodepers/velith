@@ -1019,7 +1019,6 @@ fn ecdsa_parse_der(sig: List<Int>) -> Result<List<Int>, String> {
         return Result::Err("sig: invalid DER signature (trailing bytes)")
     }
     var out: List<Int> = []
-    var out: List<Int> = []
     // Pack r and s as fixed 32-byte big-endian values; the caller checks the
     // P-256 order range.
     let rb = bi_to_bytes_be(rv.value, 32)

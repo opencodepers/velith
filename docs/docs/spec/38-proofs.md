@@ -599,3 +599,42 @@ it to **20 theorems / 194 steps** (268 explanation claims). With
 the pair checks 54 theorems / 353 steps and all six proof files check **90
 theorems / 586 steps**. The kernel grows from 3379 to **4074 formatted lines**
 with no new axiom or trusted hole. See spec chapter 50.
+
+
+## 38.19 v0.89 additions: multi-enum/Bool schema, Int edge laws and product lemmas
+
+v0.89 extends the bounded user-enum schema to **several independent enums per
+proof file** and `Bool` fields, `Bool` extra parameters, `Bool` model-function
+returns and `Bool` literals. Each schema variant carries an `owner` enum and
+constructor terms are globally unique across the schema; `enum_induction`
+picks the target enum from the goal's `forall` type. `stdlib/wideproof.vel`
+adds `enum BList { BNil, BCons(Bool, BList) }`, `blen`, `bappend` and
+`bfirst(xs: BList, d: Bool) -> Bool`, proves `wide_blist_len_append` (8 steps),
+`wide_blist_first` (2) and `wide_two_enums` (6, PList and BList together).
+A drifted Bool arm (`if true { flag } else { d }`) fails `P013`. This is still
+bounded: general unconstrained enum induction, mutual recursion, type
+parameters, `Nat`/`String`/`List` fields, nested patterns and `if` in model
+functions remain open (exact limits in chapter 51).
+
+The kernel adds direct `idiv`/`irem` reductions for negative syntactic
+divisors, zero dividend, self divisor and unit divisors `1`/`-1`, plus eleven
+Int edge theorems in `stdlib/wideproof.vel`: `wide_int_div_zero_dividend`,
+`wide_int_rem_zero_dividend`, `wide_int_div_self_pos`, `wide_int_rem_self_pos`,
+`wide_int_div_neg_divisor_law`, `wide_int_rem_neg_divisor_law`,
+`wide_int_div_by_one`, `wide_int_rem_by_one`, `wide_int_div_by_neg_one`,
+`wide_int_rem_by_neg_one` and `wide_int_rem_bounds_neg` (each 2 steps). False
+claims `idiv(7, 0) == 0` and `irem(7, 0) == 0` fail `P004`; at runtime zero
+divisors give `E0331` and overflow (`MIN / -1`, add/sub/mul/negation) gives
+`E0330`, checked on C and Wasm. The language has no Int floor/ceil division
+operators (`math::floor`/`math::ceil` are Float only).
+
+`stdlib/mathproof.vel` adds runtime `product` and kernel `product` with
+`product_nil` (1 step), `product_zero_elem` (2), `product_single` (2) and
+`sum_map_inc` (21). `wideproof.vel` now checks **48 theorems / 197 steps**
+(365 explanation claims), `mathproof.vel` **24 theorems / 220 steps** (308
+claims), the pair 72 / 417 and all six files **108 theorems / 650 steps**. The
+kernel grows to **4148 formatted lines** with no new axiom or trusted hole.
+Limits: `product` is proved only in the Nat/List<Nat> model (`product_append`,
+`product_reverse`, Nat multiplication associativity/commutativity, negative
+lists and machine overflow are unproved), and machine arithmetic still has no
+proof that it matches the kernel Int model. See spec chapter 51.
