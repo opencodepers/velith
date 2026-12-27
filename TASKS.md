@@ -1,5 +1,16 @@
 # Tasks
 
+## Release v0.87.0 Chain induction subset, more Int laws, text helpers, E0338 and REPL (2026-12-27)
+
+- [x] Kernel `Chain` proof type/terms (`end`, `link`), model functions (`clen`, `cappend`) and named `chain_induction` rule (3379 formatted lines, no new axiom/rule beyond it); `wide_chain_len_append` checked by `chain_induction` (8 steps); Chain model bridge with P013 drift rejection; spec chapters 38/49 and `docs/proofs.html` updated with honest open status for general enum induction.
+- [x] Five more checked Int laws in `stdlib/wideproof.vel` (23 theorems / 136 steps, 221 explanation claims, six files 77 / 539); false Int and false Chain claims rejected P004; tests in `compiler/tests/v087.test.ts`.
+- [x] `std::text` `starts_with`, `ends_with`, `replace_all` with byte/empty-needle/size limits documented in spec chapters 13/49; C and Wasm tests.
+- [x] `E0338` match-guard diagnostic with named message and help line identical on C and Wasm; spec chapter 16 updated; v0.83 test updated.
+- [x] `velith repl [--wasm]` line-based REPL with stored definitions, persistent `let`/`var`, expression auto-print and `:help`/`:reset`/`:show`/`:quit`; spec chapter 07 updated; piped native and Wasm tests.
+- [x] `compiler/tests/v087.test.ts` (5 tests, 491 Node total), old version/count assertions updated, version 0.87.0, generated proof/built/gallery/playground data rebuilt, full checks green (site frontage left at v0.85.0).
+- [x] Release v0.87.0: PR, merge on green, delete branch, tag, GitHub release with tar.gz, zip and SHA256SUMS; verify through API; write `website-update-v0.87.0.md`.
+- Left open: general enum induction (kernel needs schema-driven constructors and model-function equations for arbitrary user enums); debugger (no gdb/lldb/clang in this VM to verify DWARF breakpoints).
+
 ## Release v0.86.0 Int multiplication laws, field and method visibility and stdlib helpers (2026-12-27)
 
 - [x] Kernel `imul` sign/distribution normalization (3169 lines, no new axiom/rule); six Int multiplication theorems in `stdlib/wideproof.vel` (17 theorems / 118 steps, 183 explanation claims, six files 71 / 521); false claim P004 test; spec chapters 38/48 and `docs/proofs.html` updated with honest limits (general enum induction still open).

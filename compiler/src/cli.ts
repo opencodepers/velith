@@ -25,6 +25,7 @@ import { verifyAuditLog } from "./audit_verify.ts";
 import { CHUNK_SIZES, DEFAULT_CHUNK_SIZE, createAuditAnchor, createAuditProof, isValidChunkSize, verifyAuditAgainstAnchor, verifyAuditProofFile } from "./audit_anchor.ts";
 import { createAuditWitness, createWitnessProof, verifyAuditAgainstWitness, verifyWitnessProofFile } from "./audit_witness.ts";
 import { runChatGc } from "./chat_gc.ts";
+import { runReplCommand } from "./repl.ts";
 import { KERNEL_FILE, ProofError, explainFile, formatProofError, proofKernelLines, provePaths } from "./proof.ts";
 
 const USAGE = `Velith compiler v${VERSION}
@@ -34,6 +35,7 @@ Usage:
   velith new --list                               List the starter templates
   velith init <name>                              Make a minimal project with velith.toml
   velith check [file.vel]                         Type-check a program or the current project
+  velith repl [--wasm]                            Start a line-based REPL (native by default)
   velith run [file.vel] [--wasm] [-- args...]     Build and run a program or project
                                                   Native by default; --wasm needs only Node.js
   velith build [file.vel] [-o <out>]              Build a native binary or project
@@ -549,7 +551,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return opts.command === "" && !opts.help ? 1 : 0;
   }
-  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve", "audit-verify", "audit-anchor", "audit-proof", "audit-witness", "dkim-key", "chat-gc", "prove", "explain"];
+  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve", "audit-verify", "audit-anchor", "audit-proof", "audit-witness", "dkim-key", "chat-gc", "prove", "explain", "repl"];
   if (!known.includes(opts.command)) {
     return fail(err("E0405", `unknown command \`${opts.command}\``, pos(), opts.command.length, "run `velith --help` to see the commands"), null);
   }
@@ -579,6 +581,7 @@ async function main(argv: string[]): Promise<number> {
   if (opts.command === "chat-gc") return runChatGcCommand(opts);
   if (opts.command === "prove") return runProveCommand(opts);
   if (opts.command === "explain") return runExplainCommand(opts);
+  if (opts.command === "repl") return await runReplCommand({ wasm: opts.wasm });
 
   let file: string;
   let modules: ModuleLoadOptions | undefined;

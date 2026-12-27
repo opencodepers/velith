@@ -179,3 +179,67 @@ fn split_lines(s: String) -> List<String> {
     }
     return out
 }
+
+// True when s starts with prefix (v0.87). Byte-based: it compares raw bytes,
+// not Unicode code points, and an empty prefix is always true.
+fn starts_with(s: String, prefix: String) -> Bool {
+    let n = len(prefix)
+    if n > len(s) {
+        return false
+    }
+    var i = 0
+    while i < n {
+        if byte_at(s, i) != byte_at(prefix, i) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// True when s ends with suffix (v0.87). Byte-based: it compares raw bytes,
+// not Unicode code points, and an empty suffix is always true.
+fn ends_with(s: String, suffix: String) -> Bool {
+    let n = len(suffix)
+    let total = len(s)
+    if n > total {
+        return false
+    }
+    var i = 0
+    while i < n {
+        if byte_at(s, total - n + i) != byte_at(suffix, i) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// Replace every non-overlapping left-to-right occurrence of needle with
+// replacement (v0.87). Byte-based; an empty needle returns s unchanged; the
+// result size is not capped.
+fn replace_all(s: String, needle: String, replacement: String) -> String {
+    let n = len(needle)
+    if n == 0 {
+        return s
+    }
+    let out = Builder { parts: [] }
+    var i = 0
+    var start = 0
+    while i + n <= len(s) {
+        if slice(s, i, i + n) == needle {
+            if i > start {
+                out.push(slice(s, start, i))
+            }
+            out.push(replacement)
+            i = i + n
+            start = i
+        } else {
+            i = i + 1
+        }
+    }
+    if start < len(s) {
+        out.push(slice(s, start, len(s)))
+    }
+    return out.to_string()
+}

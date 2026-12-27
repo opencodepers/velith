@@ -114,8 +114,8 @@ fn main() {
 
 test("v0.82 Tree proofs check the compiled enum and the Tree model bridge rejects drift", () => {
   const checked = provePaths([join(root, "stdlib/wideproof.vel")]);
-  assert.equal(checked.theorems.length, 17);
-  assert.equal(checked.totalSteps, 118);
+  assert.equal(checked.theorems.length, 23);
+  assert.equal(checked.totalSteps, 136);
   const size = checked.theorems.find((t) => t.name === "wide_tree_size_mirror");
   const sum = checked.theorems.find((t) => t.name === "wide_tree_sum_mirror");
   assert.equal(size?.about, "tmirror");
@@ -198,7 +198,7 @@ proof tree_size_drift about tmirror {
 test("v0.82 Tree explanation is regenerated for the compiled enum and stays in sync", () => {
   const wide = run(["explain", "--check", "../stdlib/wideproof.vel"]);
   assert.equal(wide.status, 0, wide.stderr);
-  assert.match(wide.stdout, /wideproof\.explain\.txt: 183 claims, 17 theorem\(s\)/);
+  assert.match(wide.stdout, /wideproof\.explain\.txt: 221 claims, 23 theorem\(s\)/);
   const explain = read("stdlib/wideproof.explain.txt");
   assert.match(explain, /Function tmirror \(line \d+\)/);
   assert.match(explain, /Theorem wide_tree_size_mirror \(line \d+\), about tmirror/);

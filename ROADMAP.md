@@ -36,13 +36,14 @@ phases.
 - A release is made only when CI passes.
 - Unfinished features are marked experimental in the release notes.
 
-Recent release: **v0.86.0 (27 December 2026)** adds six checked Int
-multiplication laws, `pub` on struct fields and methods with named
-`E0336`/`E0337` private errors, `std::text`
-`split_words`/`indent_lines`/`count_occurrences` and `std::time`
-`iso_datetime`/`days_from_iso`/`weekday_name`. Earlier v0.85.0 added top-level
-`pub` visibility (`E0333`/`E0334`/`E0335`) and the `sorted`-list proofs. Spec
-chapter 48. Next: a debugger, general enum induction and more standard
-library.
+Recent release: **v0.87.0 (27 December 2026)** adds the sound `Chain` subset
+of enum induction (`chain_induction` and a compiled-source P013 bridge; general
+enum induction is still open), five more checked Int laws, `std::text`
+`starts_with`/`ends_with`/`replace_all`, the named `E0338` match-guard
+diagnostic (identical C and Wasm message and help) and `velith repl [--wasm]`.
+Earlier v0.86.0 added six checked Int multiplication laws, `pub` fields and
+methods (`E0336`/`E0337`) and `std::text`/`std::time` helpers. Spec chapter 49.
+Next: a debugger, general enum induction (needs schema-driven constructors and
+model equations in the kernel) and more standard library.
 
 See [CHANGELOG.md](CHANGELOG.md) for released changes.

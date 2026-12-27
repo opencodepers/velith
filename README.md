@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> **Status: early development — v0.86.0, released 27 December 2026.**
+> **Status: early development — v0.87.0, released 27 December 2026.**
 >
 > - One source compiles to native C and WebAssembly, with strings, lists,
 >   structs, generic functions, modules with `pub` visibility, `Result`/`Option`, and managed memory.
@@ -17,10 +17,11 @@ from one codebase.
 >   autodiff, a timeline/animation module, and browser DOM and WebGL APIs.
 > - Tools: `velith fmt`, `lint`, `test`, `prove` and `explain`, a language
 >   server, a package manager, a browser playground and a format-and-run studio.
-> - Known limits: proofs cover Nat, Bool, Int and a Tree model only (no general
->   enum induction; v0.85 checks `sorted_cons` and the `[2, 1]` counterexample
->   but no sorting algorithm theorem; Int addition and multiplication laws are
->   proved over the mathematical Int model, without machine overflow); `match` guards do not count toward exhaustiveness
+> - Known limits: proofs cover Nat, Bool, Int, Tree and a fixed Chain enum only
+>   (there is still no general enum induction; v0.87 adds Chain `chain_induction`
+>   and more Int laws; v0.85 checks `sorted_cons` and the `[2, 1]` counterexample
+>   but no sorting algorithm theorem; Int laws are proved over the mathematical
+>   Int model, without machine overflow); `match` guards do not count toward exhaustiveness
 >   and guard-dependent reachability is not decided statically; overflow and
 >   stack safety are unproved; phone, screen-reader, hardware-GPU and macOS
 >   checks are not done.
@@ -395,14 +396,18 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.86.0)
+## What works today (v0.87.0)
 
-Current capabilities are listed below. v0.86.0 adds six checked Int
-multiplication laws (`imul` commutativity, associativity, distribution, zero,
-one and negation) in `stdlib/wideproof.vel`, `pub` on struct fields and
-methods with named `E0336`/`E0337` private errors, `std::text`
-`split_words`/`indent_lines`/`count_occurrences` and `std::time`
-`iso_datetime`/`days_from_iso`/`weekday_name`. Earlier releases: v0.85.0 added
+Current capabilities are listed below. v0.87.0 adds the sound `Chain` subset
+of enum induction (`chain_induction` plus the compiled Chain bridge; general
+enum induction is still open), five more Int laws
+(`wide_int_mul_sub_distrib`, `wide_int_mul_sub_distrib_left`,
+`wide_int_mul_neg_neg`, `wide_int_mul_neg_one`, `wide_int_add_sub_right`),
+`std::text` `starts_with`/`ends_with`/`replace_all`, the named `E0338`
+match-guard diagnostic (same message and help on C and Wasm) and the
+line-based `velith repl [--wasm]`. Earlier releases: v0.86.0 added six checked Int
+multiplication laws, `pub` on struct fields and methods with `E0336`/`E0337`
+and `std::text`/`std::time` helpers; v0.85.0 added
 top-level `pub` visibility (`E0333`/`E0334`/`E0335`), the `sorted` predicate with
 `sorted_cons` and the `[2, 1]` counterexample, and four `std::text` helpers;
 v0.82.0 added recursive enums and compiled Tree proofs; v0.83.0 added `match`
@@ -1127,6 +1132,7 @@ library, debugger, language server and foreign packages. See
 - [Checked integers, recursion limit and Int induction (spec 46, v0.84.0)](docs/spec/46-checked-integers-recursion-and-int-induction.md)
 - [`pub` visibility, sorted lists and text helpers (spec 47, v0.85.0)](docs/spec/47-pub-visibility-sorted-lists-and-text-helpers.md)
 - [Int multiplication laws, field and method visibility and stdlib helpers (spec 48, v0.86.0)](docs/spec/48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md)
+- [Chain induction, Int laws, text helpers, E0338 and the REPL (spec 49, v0.87.0)](docs/spec/49-chain-induction-int-laws-text-helpers-e0338-and-repl.md)
 - [HTTP server walkthrough](docs/server.html)
 - [Public-key signatures](docs/signatures.html)
 - [TLS 1.3 handshake layer](docs/tls.html)

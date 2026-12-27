@@ -159,6 +159,7 @@ Wasm report the same diagnostic:
 | `E0335` | `error[E0335]: enum \`m::E\` is private in module \`m\`` | private enum used in a value, pattern or type annotation from another module |
 | `E0336` (v0.86) | `error[E0336]: field \`m::S.x\` is private in module \`m\`` | private struct field read, written or given in a literal from another module |
 | `E0337` (v0.86) | `error[E0337]: method \`m::S.f\` is private in module \`m\`` | private method called or used as a value from another module |
+| `E0338` (v0.87) | `error[E0338]: match guard must be \`Bool\`, found \`Int\`` with `= help: write a Bool condition after \`if\`, for example \`if n > 0\`` | match arm guard expression is not `Bool`; C and Wasm report the same message and help line |
 
 `pub(pkg) fn` and `pub(pkg)` on a field are `E0202` (`pub(pkg)` visibility is not supported yet);
 `pub` inside a block, on a proof or on an enum variant is `E0203`. The rules are in chapter 06.

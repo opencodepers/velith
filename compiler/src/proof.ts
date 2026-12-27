@@ -561,6 +561,143 @@ function checkTreeModelBridge(loaded: LoadedProject, proof: ProofInfo): void {
   }
 }
 
+// ---- compiled enum Chain bridge (v0.87) ----
+// Chain is the second compiled enum proof type: End | Link(Int, Chain).
+// Like the Tree bridge, it checks the source enum shape and exact model
+// equations before the kernel runs; drift fails P013.
+
+const CHAIN_MODEL_FNS = new Set(["clen", "cappend"]);
+
+function proofSpecUsesChain(proof: ProofInfo): { fns: Set<string>; usesChain: boolean } {
+  const fns = new Set<string>();
+  const types = new Set<string>();
+  const visit = (items: ProofBlockItem[]): void => {
+    for (const item of items) {
+      if (item.kind === "proof_assume") collectFormulaFns(item.formula, fns, types);
+      if (item.kind === "proof_step") {
+        collectFormulaFns(item.formula, fns, types);
+        if (item.witness) collectTermFns(item.witness, fns);
+        if (item.block) visit(item.block);
+      }
+    }
+  };
+  collectFormulaFns(proof.decl.goal, fns, types);
+  visit(proof.decl.steps);
+  const needed = new Set<string>();
+  for (const n of fns) if (CHAIN_MODEL_FNS.has(n)) needed.add(n);
+  const usesChain = types.has("Chain") || fns.has("end") || fns.has("link") || needed.size > 0;
+  return { fns: needed, usesChain };
+}
+
+function chainBridgeFail(proof: ProofInfo, message: string, expected: string, pos?: { file?: string; line?: number; col?: number }): never {
+  throw new ProofError({
+    code: "P013",
+    theorem: proof.decl.name.name,
+    message: `Chain model bridge: ${message}`,
+    expected,
+    file: pos?.file ?? proof.file,
+    line: pos?.line ?? proof.line,
+    col: pos?.col ?? proof.col,
+  });
+}
+
+function checkChainModelBridge(loaded: LoadedProject, proof: ProofInfo): void {
+  const usage = proofSpecUsesChain(proof);
+  if (!usage.usesChain) return;
+  const file = loaded.files.find((f) => f.path === proof.file);
+  if (!file) return;
+  const enumDecl = file.program.items.find((it) => it.kind === "enum" && it.name.name === "Chain");
+  if (!enumDecl || enumDecl.kind !== "enum") return;
+  const variants = enumDecl.variants;
+  const endV = variants.find((v) => v.name.name === "End");
+  const linkV = variants.find((v) => v.name.name === "Link");
+  const shapeOk = variants.length === 2 && !!endV && endV.fields.length === 0 && !!linkV &&
+    linkV.fields.length === 2 && linkV.fields[0]!.name === "Int" && linkV.fields[0]!.args.length === 0 &&
+    linkV.fields[1]!.name === "Chain" && linkV.fields[1]!.args.length === 0;
+  if (!shapeOk) {
+    chainBridgeFail(proof, "enum Chain does not have the kernel shape End | Link(Int, Chain)", "enum Chain { End, Link(Int, Chain) }", enumDecl.pos);
+  }
+  const fnByName = new Map<string, FnDecl>();
+  for (const it of file.program.items) if (it.kind === "fn" && !it.test) fnByName.set(it.name.name, it);
+  for (const name of usage.fns) {
+    const fn = fnByName.get(name);
+    if (!fn) {
+      chainBridgeFail(proof, `the proof uses the Chain model function ${name}(), but the file has no compiled fn ${name}`, `fn ${name} on the declared enum Chain next to the proof`, proof.decl.about.pos);
+    }
+    if (name === "clen") {
+      if (fn.typeParams.length > 0 || fn.params.length !== 1 || fn.params[0]!.type.name !== "Chain") {
+        chainBridgeFail(proof, "fn clen does not take one Chain argument", "fn clen(c: Chain)", fn.pos);
+      }
+      if (!fn.returnType || fn.returnType.name !== "Int" || fn.returnType.args.length > 0) {
+        chainBridgeFail(proof, "fn clen does not return Int", "fn clen(c: Chain) -> Int", fn.pos);
+      }
+      const stmts = fn.body.stmts;
+      const ret = stmts.length === 1 ? stmts[0] : null;
+      const m = ret && ret.kind === "return" && ret.value && ret.value.kind === "match" ? ret.value : null;
+      const param = fn.params[0]!.name.name;
+      if (!m || !astIdent(m.scrutinee, param) || m.arms.length !== 2) {
+        chainBridgeFail(proof, `fn clen does not have one match over ${param} with exactly two arms`, `return match ${param} { Chain::End => 0, Chain::Link(_, rest) => 1 + clen(rest) }`, fn.pos);
+      }
+      if (m.arms.some((a: any) => a.guard)) {
+        chainBridgeFail(proof, "fn clen must not use match guards in the Chain bridge", "unguarded Chain::End and Chain::Link arms", fn.pos);
+      }
+      const isChainPattern = (a: any, variant: string): boolean => a.pattern.kind === "variant" && a.pattern.enumName?.name === "Chain" && a.pattern.variant.name === variant;
+      const endArm = m.arms.find((a: any) => isChainPattern(a, "End"));
+      const linkArm = m.arms.find((a: any) => isChainPattern(a, "Link"));
+      const linkFields = linkArm && linkArm.pattern.kind === "variant" ? linkArm.pattern.fields : [];
+      if (!endArm || !linkArm || linkFields.length !== 2 || linkFields.some((f: any) => f.kind !== "binding" && f.kind !== "wildcard")) {
+        chainBridgeFail(proof, "fn clen arms do not match Chain::End and Chain::Link with two bindings", "Chain::End with 0 bindings and Chain::Link with 2 bindings", fn.pos);
+      }
+      if (!astInt(endArm.body, "0")) {
+        chainBridgeFail(proof, "fn clen has the wrong Chain::End arm", "Chain::End => 0", endArm.pos);
+      }
+      const rest = linkFields[1]!.kind === "binding" ? linkFields[1]!.name.name : undefined;
+      if (!rest || rest === "_") {
+        chainBridgeFail(proof, "fn clen must bind the rest of Chain::Link", "Chain::Link(_, rest)", linkArm.pos);
+      }
+      const ok = astPlus(linkArm.body, (e) => astInt(e, "1"), (e) => astCall(e, "clen", [rest]));
+      if (!ok) chainBridgeFail(proof, "fn clen does not match the kernel equation clen(Link(_, rest)) = 1 + clen(rest)", "Chain::Link(_, rest) => 1 + clen(rest)", linkArm.pos);
+    } else if (name === "cappend") {
+      if (fn.typeParams.length > 0 || fn.params.length !== 2 || fn.params[0]!.type.name !== "Chain" || fn.params[1]!.type.name !== "Chain") {
+        chainBridgeFail(proof, "fn cappend does not take two Chain arguments", "fn cappend(a: Chain, b: Chain)", fn.pos);
+      }
+      if (!fn.returnType || fn.returnType.name !== "Chain" || fn.returnType.args.length > 0) {
+        chainBridgeFail(proof, "fn cappend does not return Chain", "fn cappend(a: Chain, b: Chain) -> Chain", fn.pos);
+      }
+      const stmts = fn.body.stmts;
+      const ret = stmts.length === 1 ? stmts[0] : null;
+      const m = ret && ret.kind === "return" && ret.value && ret.value.kind === "match" ? ret.value : null;
+      const first = fn.params[0]!.name.name;
+      const second = fn.params[1]!.name.name;
+      if (!m || !astIdent(m.scrutinee, first) || m.arms.length !== 2) {
+        chainBridgeFail(proof, `fn cappend does not have one match over ${first} with exactly two arms`, `return match ${first} { Chain::End => ${second}, Chain::Link(v, rest) => Chain::Link(v, cappend(rest, ${second})) }`, fn.pos);
+      }
+      if (m.arms.some((a: any) => a.guard)) {
+        chainBridgeFail(proof, "fn cappend must not use match guards in the Chain bridge", "unguarded Chain::End and Chain::Link arms", fn.pos);
+      }
+      const isChainPattern = (a: any, variant: string): boolean => a.pattern.kind === "variant" && a.pattern.enumName?.name === "Chain" && a.pattern.variant.name === variant;
+      const endArm = m.arms.find((a: any) => isChainPattern(a, "End"));
+      const linkArm = m.arms.find((a: any) => isChainPattern(a, "Link"));
+      const linkFields = linkArm && linkArm.pattern.kind === "variant" ? linkArm.pattern.fields : [];
+      if (!endArm || !linkArm || linkFields.length !== 2 || linkFields.some((f: any) => f.kind !== "binding" && f.kind !== "wildcard")) {
+        chainBridgeFail(proof, "fn cappend arms do not match Chain::End and Chain::Link with two bindings", "Chain::End with 0 bindings and Chain::Link with 2 bindings", fn.pos);
+      }
+      if (!astIdent(endArm.body, second)) {
+        chainBridgeFail(proof, "fn cappend has the wrong Chain::End arm", `Chain::End => ${second}`, endArm.pos);
+      }
+      const label = linkFields[0]!.kind === "binding" ? linkFields[0]!.name.name : undefined;
+      const rest = linkFields[1]!.kind === "binding" ? linkFields[1]!.name.name : undefined;
+      if (!label || label === "_" || !rest || rest === "_") {
+        chainBridgeFail(proof, "fn cappend must bind the label and the rest of Chain::Link", "Chain::Link(v, rest)", linkArm.pos);
+      }
+      const body = linkArm.body;
+      const bodyOk = body && body.kind === "variant" && body.enumName === "Chain" && body.variant.name === "Link" &&
+        body.args.length === 2 && astIdent(body.args[0], label) && astCall(body.args[1], "cappend", [rest, second]);
+      if (!bodyOk) chainBridgeFail(proof, "fn cappend does not match the kernel equation cappend(Link(v, rest), b) = Link(v, cappend(rest, b))", "Chain::Link(v, rest) => Chain::Link(v, cappend(rest, b))", linkArm.pos);
+    }
+  }
+}
+
 export function checkProject(loaded: LoadedProject): CheckedProject {
   const theorems: TheoremChecked[] = [];
   const premises: { name: string; goal: unknown }[] = [];
@@ -569,6 +706,7 @@ export function checkProject(loaded: LoadedProject): CheckedProject {
   let totalSteps = 0;
   for (const proof of loaded.proofs) {
     checkTreeModelBridge(loaded, proof);
+    checkChainModelBridge(loaded, proof);
     const cert = {
       declared: loaded.declared,
       premises,
@@ -672,6 +810,7 @@ const RULE_HELP: Record<string, string> = {
   int_induction: "integer induction from the cited base, up step and down step facts",
   bool_cases: "case split on a Bool value from the cited true and false facts",
   tree_induction: "binary-tree induction from the cited leaf and node facts",
+  chain_induction: "linked-chain induction from the cited end and link facts",
   intro: "introducing the block's given variables and assumptions",
 };
 

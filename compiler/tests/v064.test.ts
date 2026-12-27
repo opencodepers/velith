@@ -28,11 +28,11 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
 
   // version everywhere
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.86.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.86.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.86.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.86.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.86.0"));
+  assert.equal(pkg.version, "0.87.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.87.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.87.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.87.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.87.0"));
 
   // web module entries and compiler wiring
   const web = read("compiler/src/web.ts");
@@ -145,7 +145,7 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
     assert.ok(demoChecks.includes(needle), `check_demos.mjs contains ${needle}`);
   }
   assert.ok(demoChecks.includes("EXPECTED_SUITE_CHECKS") && read("scripts/doc_counts.mjs").includes("demos: 1471"));
-  assert.equal(readFileSync(new URL("../../scripts/doc_counts.mjs", import.meta.url), "utf8").includes("EXPECTED_NODE_TESTS = 486"), true);
+  assert.equal(readFileSync(new URL("../../scripts/doc_counts.mjs", import.meta.url), "utf8").includes("EXPECTED_NODE_TESTS = 491"), true);
 
   // benchmarks: eight tasks, identical outputs, graphics tasks present, Wasm ran
   const benchSrc = read("docs/benchmarks-data.js");
@@ -188,7 +188,7 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
   assert.ok(read("README.md").includes("v0.82.0") && read("CHANGELOG.md").includes("## [0.64.0] - 2026-12-23") && read("CHANGELOG.md").includes("Canvas drawing"));
   assert.ok(read("TASKS.md").includes("Release v0.82.0"));
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.86.0"));
+  assert.ok(builtData.includes("0.87.0"));
   const builtJson = JSON.parse(builtData.slice(builtData.indexOf("=") + 1).replace(/;\s*$/, "").trim());
   const flowEntry = builtJson.entries.find((e: { id: string }) => e.id === "flow");
   assert.ok(flowEntry, "gallery has flow entry");
