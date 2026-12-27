@@ -18,8 +18,8 @@ function run(args: string[]) {
 
 test("v0.81 widened kernel checks Bool, Int and Tree lemmas and the wallet example", () => {
   const checked = provePaths([join(root, "stdlib/wideproof.vel"), join(root, "examples/walletproof.vel")]);
-  assert.equal(checked.theorems.length, 20);
-  assert.equal(checked.totalSteps, 124);
+  assert.equal(checked.theorems.length, 26);
+  assert.equal(checked.totalSteps, 142);
   const names = checked.theorems.map((t) => t.name);
   for (const n of [
     "wide_not_not",
@@ -38,7 +38,7 @@ test("v0.81 widened kernel checks Bool, Int and Tree lemmas and the wallet examp
   }
   const human = run(["prove", "../stdlib/wideproof.vel", "../examples/walletproof.vel"]);
   assert.equal(human.status, 0, human.stderr);
-  assert.match(human.stdout, /checked 20 theorem\(s\), 124 step\(s\)/);
+  assert.match(human.stdout, /checked 26 theorem\(s\), 142 step\(s\)/);
 });
 
 test("v0.81 new proof rules reject false claims with the right error", () => {

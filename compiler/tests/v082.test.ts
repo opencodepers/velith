@@ -114,8 +114,8 @@ fn main() {
 
 test("v0.82 Tree proofs check the compiled enum and the Tree model bridge rejects drift", () => {
   const checked = provePaths([join(root, "stdlib/wideproof.vel")]);
-  assert.equal(checked.theorems.length, 17);
-  assert.equal(checked.totalSteps, 118);
+  assert.equal(checked.theorems.length, 23);
+  assert.equal(checked.totalSteps, 136);
   const size = checked.theorems.find((t) => t.name === "wide_tree_size_mirror");
   const sum = checked.theorems.find((t) => t.name === "wide_tree_sum_mirror");
   assert.equal(size?.about, "tmirror");
