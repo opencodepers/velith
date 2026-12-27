@@ -20,7 +20,7 @@ function runExplain(args: string[]) {
   return spawnSync(process.execPath, [cli, "explain", ...args], { cwd: join(root, "compiler"), encoding: "utf8" });
 }
 
-test("v0.73 animation proofs check and keep the 18 maths theorems green", () => {
+test("v0.73 animation proofs check and keep the 20 maths theorems green", () => {
   const anim = provePaths([join(root, "stdlib/animproof.vel")]);
   assert.equal(anim.theorems.length, 28);
   assert.equal(anim.totalSteps, 203);
@@ -50,12 +50,12 @@ test("v0.73 animation proofs check and keep the 18 maths theorems green", () => 
     join(root, "demos/mathx.vel"),
     join(root, "examples/animproof.vel"),
   ]);
-  assert.equal(all.theorems.length, 51);
-  assert.equal(all.totalSteps, 397);
+  assert.equal(all.theorems.length, 53);
+  assert.equal(all.totalSteps, 421);
   // The original maths library and demo are unchanged.
   const old = provePaths([join(root, "stdlib/mathproof.vel"), join(root, "demos/mathx.vel")]);
-  assert.equal(old.theorems.length, 20);
-  assert.equal(old.totalSteps, 183);
+  assert.equal(old.theorems.length, 22);
+  assert.equal(old.totalSteps, 207);
 
   const human = runProve(["../stdlib/animproof.vel"]);
   assert.equal(human.status, 0, human.stderr);
@@ -241,7 +241,7 @@ test("v0.73 specs, demo blocks, package wiring and release notes are wired", () 
   const pkg = JSON.parse(read("compiler/package.json"));
   assert.ok(pkg.scripts.prove.includes("animproof.vel") && pkg.scripts.explain.includes("animproof.vel"));
   assert.ok(pkg.scripts["test:proof"].includes("v073.test.ts"));
-  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.87.0"));
+  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.88.0"));
   const decisions = read("DECISIONS.md");
   for (const id of ["D-0143:", "D-0144:", "D-0145:", "D-0146:"]) assert.ok(decisions.includes("## " + id), "DECISIONS has " + id);
   const changelog = read("CHANGELOG.md");
@@ -251,5 +251,5 @@ test("v0.73 specs, demo blocks, package wiring and release notes are wired", () 
   }
   assert.ok(read("CHANGELOG.md").includes("## [0.82.0]"), "CHANGELOG has 0.82.0 heading");
   const built = read("docs/built-data.js");
-  assert.ok((built.includes('"version": "0.87.0"') || built.includes('"version":"0.87.0"')) && built.includes('"entryCount": 34'), "built data is 0.87.0 with 34 entries");
+  assert.ok((built.includes('"version": "0.88.0"') || built.includes('"version":"0.88.0"')) && built.includes('"entryCount": 34'), "built data is 0.88.0 with 34 entries");
 });

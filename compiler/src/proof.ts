@@ -698,6 +698,285 @@ function checkChainModelBridge(loaded: LoadedProject, proof: ProofInfo): void {
   }
 }
 
+
+// ---- user enum schema bridge (v0.88) ----
+// Bounded general enum induction: one non-built-in enum declared in the proof
+// file, fields only Int or the enum itself, and model functions that are single
+// `return match firstParam { ... }` structural recursions with equations built
+// from Int literals, field/parameter bindings, + - * and same-function calls on
+// a recursive field. The compiled source is translated into a schema sent to
+// the kernel; the kernel interprets those equations for reduce and checks the
+// generic enum_induction rule. Anything outside the schema fails P013.
+
+const SCHEMA_RESERVED_TERMS = new Set([
+  "nil", "cons", "succ", "add", "mul", "min", "sub", "div", "leq", "len", "sum", "sum_pos",
+  "reverse", "sorted", "map_inc", "map_inc2", "sum_to", "append", "not", "andb", "orb",
+  "iadd", "isub", "imul", "ineg", "ileq", "idiv", "irem", "ipos", "leaf", "node", "tsize",
+  "tsum", "tmirror", "end", "link", "clen", "cappend", "bool", "eq", "and", "imp", "forall",
+  "exists",
+]);
+
+interface SchemaVariantJson {
+  name: string;
+  term: string;
+  fields: string[];
+}
+
+interface SchemaFnJson {
+  name: string;
+  ret: string;
+  params: string[];
+  eqCtor: string[];
+  eqBody: unknown[];
+}
+
+interface EnumSchemaJson {
+  name: string;
+  variants: SchemaVariantJson[];
+  fns: SchemaFnJson[];
+}
+
+interface SchemaUsage {
+  types: Set<string>;
+  fns: Set<string>;
+}
+
+function collectProofSchemaUsage(proof: ProofInfo): SchemaUsage {
+  const types = new Set<string>();
+  const fns = new Set<string>();
+  const visitTerm = (t: ProofTerm): void => {
+    if (t.kind !== "app") return;
+    fns.add(t.fn);
+    for (const a of t.args) visitTerm(a);
+  };
+  const visitFormula = (f: ProofFormula): void => {
+    if (f.kind === "eq") {
+      visitTerm(f.left);
+      visitTerm(f.right);
+    } else if (f.kind === "and" || f.kind === "imp") {
+      visitFormula(f.left);
+      visitFormula(f.right);
+    } else {
+      types.add(f.typeName);
+      visitFormula(f.body);
+    }
+  };
+  const visitItems = (items: ProofBlockItem[]): void => {
+    for (const item of items) {
+      if (item.kind === "proof_given") types.add(item.typeName);
+      if (item.kind === "proof_assume") visitFormula(item.formula);
+      if (item.kind === "proof_step") {
+        visitFormula(item.formula);
+        if (item.witness) visitTerm(item.witness);
+        if (item.block) visitItems(item.block);
+      }
+    }
+  };
+  visitFormula(proof.decl.goal);
+  visitItems(proof.decl.steps);
+  return { types, fns };
+}
+
+function lowerFirst(name: string): string {
+  return name.length === 0 ? name : name[0]!.toLowerCase() + name.slice(1);
+}
+
+function schemaFail(proof: ProofInfo, message: string, expected: string, pos?: { file?: string; line?: number; col?: number }): never {
+  throw new ProofError({
+    code: "P013",
+    theorem: proof.decl.name.name,
+    message: `Enum schema bridge: ${message}`,
+    expected,
+    file: pos?.file ?? proof.file,
+    line: pos?.line ?? proof.line,
+    col: pos?.col ?? proof.col,
+  });
+}
+
+function schemaTemplateFromExpr(
+  proof: ProofInfo,
+  fn: FnDecl,
+  enumName: string,
+  variantTerms: Map<string, string>,
+  fieldIndex: Map<string, number>,
+  fieldTypes: string[],
+  paramIndex: Map<string, number>,
+  expr: any,
+): unknown {
+  if (!expr) schemaFail(proof, `fn ${fn.name.name} has an empty match arm`, "an Int or enum expression", fn.pos);
+  if (expr.kind === "int") {
+    const n = Number(expr.value);
+    if (!Number.isSafeInteger(n)) schemaFail(proof, `fn ${fn.name.name} has an integer outside the safe range`, "a safe Int literal", expr.pos);
+    return n >= 0 ? ["nat", n] : ["int", n];
+  }
+  if (expr.kind === "ident") {
+    if (fieldIndex.has(expr.name)) {
+      const idx = fieldIndex.get(expr.name)!;
+      return ["var", `$f${idx}`];
+    }
+    if (paramIndex.has(expr.name)) {
+      const idx = paramIndex.get(expr.name)!;
+      if (idx === 0) schemaFail(proof, `fn ${fn.name.name} uses the matched enum argument as a value`, "only a recursive call may use the matched argument", expr.pos);
+      return ["var", `$p${idx}`];
+    }
+    schemaFail(proof, `fn ${fn.name.name} uses an unsupported name \`${expr.name}\``, "a match field binding or another parameter", expr.pos);
+  }
+  if (expr.kind === "binary") {
+    const map: Record<string, string> = { "+": "iadd", "-": "isub", "*": "imul" };
+    const called = map[expr.op as string];
+    if (!called) schemaFail(proof, `fn ${fn.name.name} uses operator \`${expr.op}\` in a model equation`, "only +, -, * on Int and same-function calls", expr.pos);
+    return [
+      "app",
+      called,
+      schemaTemplateFromExpr(proof, fn, enumName, variantTerms, fieldIndex, fieldTypes, paramIndex, expr.left),
+      schemaTemplateFromExpr(proof, fn, enumName, variantTerms, fieldIndex, fieldTypes, paramIndex, expr.right),
+    ];
+  }
+  if (expr.kind === "call") {
+    if (expr.callee !== fn.name.name) {
+      schemaFail(proof, `fn ${fn.name.name} calls \`${expr.callee}\` in a model equation`, "only the same model function on a recursive field", expr.pos);
+    }
+    if (expr.args.length !== fn.params.length) {
+      schemaFail(proof, `recursive call to ${fn.name.name} has the wrong argument count`, "the same parameters as the function", expr.pos);
+    }
+    const first = expr.args[0];
+    if (!first || first.kind !== "ident" || !fieldIndex.has(first.name)) {
+      schemaFail(proof, `recursive call to ${fn.name.name} must start with a recursive field binding`, "a field bound by the matched variant pattern", expr.pos);
+    }
+    const fi = fieldIndex.get(first.name)!;
+    if (fieldTypes[fi] !== enumName) {
+      schemaFail(proof, `recursive call to ${fn.name.name} starts with field \`${first.name}\` of type ${fieldTypes[fi]}`, "a field of the same enum type", expr.pos);
+    }
+    const out: unknown[] = ["app", fn.name.name, ["var", `$f${fi}`]];
+    for (let i = 1; i < expr.args.length; i++) {
+      const a = expr.args[i];
+      if (!a || a.kind !== "ident" || !paramIndex.has(a.name) || paramIndex.get(a.name)! !== i) {
+        schemaFail(proof, `recursive call to ${fn.name.name} must pass parameter ${i} unchanged`, "the same extra parameter in the same position", expr.pos);
+      }
+      out.push(["var", `$p${i}`]);
+    }
+    return out;
+  }
+  if (expr.kind === "variant") {
+    if (expr.enumName !== enumName) {
+      schemaFail(proof, `fn ${fn.name.name} builds another enum \`${expr.enumName}\``, `only ${enumName} constructors`, expr.pos);
+    }
+    const term = variantTerms.get(expr.variant.name);
+    if (!term) schemaFail(proof, `fn ${fn.name.name} uses unknown variant ${enumName}::${expr.variant.name}`, "a variant of the enum", expr.pos);
+    const out: unknown[] = ["app", term];
+    for (const a of expr.args) {
+      out.push(schemaTemplateFromExpr(proof, fn, enumName, variantTerms, fieldIndex, fieldTypes, paramIndex, a));
+    }
+    return out;
+  }
+  schemaFail(proof, `fn ${fn.name.name} uses unsupported expression kind \`${expr.kind}\` in a model equation`, "Int literals, fields, parameters, + - *, constructors and recursive calls", expr.pos);
+}
+
+function buildEnumSchema(loaded: LoadedProject, proof: ProofInfo): EnumSchemaJson | null {
+  const usage = collectProofSchemaUsage(proof);
+  const file = loaded.files.find((f) => f.path === proof.file);
+  if (!file) return null;
+  const enums = file.program.items.filter(
+    (it): it is Extract<Item, { kind: "enum" }> =>
+      it.kind === "enum" && it.name.name !== "Tree" && it.name.name !== "Chain" &&
+      it.name.name !== "Result" && it.name.name !== "Option",
+  );
+  const fnByName = new Map<string, FnDecl>();
+  for (const it of file.program.items) {
+    if (it.kind === "fn" && !it.test && !it.receiver) fnByName.set(it.name.name, it);
+  }
+  const usedEnums = enums.filter((e) => {
+    if (usage.types.has(e.name.name)) return true;
+    for (const fname of usage.fns) {
+      const fn = fnByName.get(fname);
+      if (fn && fn.params.length > 0 && fn.params[0]!.type.name === e.name.name) return true;
+      if (fname === (e.variants[0]?.name.name ?? "").toLowerCase()) return true;
+    }
+    return false;
+  });
+  if (usedEnums.length === 0) return null;
+  if (usedEnums.length > 1) {
+    schemaFail(proof, `the proof uses more than one user enum (${usedEnums.map((e) => e.name.name).join(", ")})`, "one enum schema per proof");
+  }
+  const enumDecl = usedEnums[0]!;
+  const enumName = enumDecl.name.name;
+  const variants: SchemaVariantJson[] = [];
+  const variantTerms = new Map<string, string>();
+  const variantFieldsByName = new Map<string, string[]>();
+  const seenTerms = new Set<string>();
+  for (const v of enumDecl.variants) {
+    const term = v.name.name.toLowerCase();
+    if (SCHEMA_RESERVED_TERMS.has(term)) schemaFail(proof, `enum ${enumName} variant ${v.name.name} maps to reserved proof name \`${term}\``, "rename the variant", v.pos);
+    if (seenTerms.has(term)) schemaFail(proof, `enum ${enumName} has two variants that map to \`${term}\``, "unique variant names", v.pos);
+    seenTerms.add(term);
+    const fields: string[] = [];
+    for (const ft of v.fields) {
+      if (ft.args.length > 0 || (ft.name !== "Int" && ft.name !== enumName)) {
+        schemaFail(proof, `enum ${enumName} field type \`${ft.name}\` is outside the bounded schema`, `use only Int or ${enumName} fields`, ft.pos);
+      }
+      fields.push(ft.name);
+    }
+    variants.push({ name: v.name.name, term, fields });
+    variantTerms.set(v.name.name, term);
+    variantFieldsByName.set(v.name.name, fields);
+  }
+  if (variants.length === 0) schemaFail(proof, `enum ${enumName} has no variants`, "at least one variant", enumDecl.pos);
+  const fns: SchemaFnJson[] = [];
+  const usedFnNames: string[] = [];
+  for (const fname of usage.fns) {
+    const fn = fnByName.get(fname);
+    if (fn && fn.params.length > 0 && fn.params[0]!.type.name === enumName) usedFnNames.push(fname);
+  }
+  for (const fnName of usedFnNames) {
+    const fn = fnByName.get(fnName)!;
+    if (fn.typeParams.length > 0) schemaFail(proof, `model fn ${fnName} cannot be generic`, "a non-generic model function", fn.pos);
+    if (fn.returnType === null || fn.returnType.args.length > 0 || (fn.returnType.name !== "Int" && fn.returnType.name !== enumName)) {
+      schemaFail(proof, `model fn ${fnName} must return Int or ${enumName}`, `fn ${fnName}(x: ${enumName}) -> Int`, fn.pos);
+    }
+    const paramTypes: string[] = [];
+    for (const p of fn.params) {
+      if (p.type.args.length > 0 || (p.type.name !== "Int" && p.type.name !== enumName)) {
+        schemaFail(proof, `model fn ${fnName} parameter \`${p.name.name}\` has type \`${p.type.name}\` outside the bounded schema`, "Int or the enum type", p.pos);
+      }
+      paramTypes.push(p.type.name);
+    }
+    if (paramTypes[0] !== enumName) schemaFail(proof, `model fn ${fnName} must take the enum as its first parameter`, `fn ${fnName}(x: ${enumName}, ...)`, fn.pos);
+    const paramIndex = new Map<string, number>();
+    fn.params.forEach((p, i) => paramIndex.set(p.name.name, i));
+    const stmts = fn.body.stmts;
+    const ret = stmts.length === 1 ? stmts[0] : null;
+    const match = ret && ret.kind === "return" && ret.value && ret.value.kind === "match" ? ret.value : null;
+    if (!match || !astIdent(match.scrutinee, fn.params[0]!.name.name) || match.arms.some((a: any) => a.guard)) {
+      schemaFail(proof, `model fn ${fnName} must be one unguarded match over \`${fn.params[0]!.name.name}\``, `return match ${fn.params[0]!.name.name} { ${enumName}::Variant(...) => ... }`, fn.pos);
+    }
+    if (match.arms.length !== variants.length) {
+      schemaFail(proof, `model fn ${fnName} must have one arm per ${enumName} variant`, `arms for all ${variants.length} variants`, fn.pos);
+    }
+    const eqCtor: string[] = [];
+    const eqBody: unknown[] = [];
+    for (const v of enumDecl.variants) {
+      const arm = match.arms.find((a: any) => a.pattern.kind === "variant" && a.pattern.enumName?.name === enumName && a.pattern.variant.name === v.name.name);
+      if (!arm || arm.pattern.kind !== "variant") schemaFail(proof, `model fn ${fnName} is missing the ${enumName}::${v.name.name} arm`, "one arm per variant", fn.pos);
+      const fields = arm.pattern.fields;
+      if (fields.length !== v.fields.length) schemaFail(proof, `model fn ${fnName} matches ${enumName}::${v.name.name} with ${fields.length} fields, expected ${v.fields.length}`, "one pattern binding per field", arm.pos);
+      const fieldIndex = new Map<string, number>();
+      const fieldTypes = variantFieldsByName.get(v.name.name)!;
+      fields.forEach((p: any, i: number) => {
+        if (p.kind === "binding") {
+          if (fieldIndex.has(p.name.name)) schemaFail(proof, `model fn ${fnName} binds field \`${p.name.name}\` twice`, "distinct field names", p.pos);
+          fieldIndex.set(p.name.name, i);
+        } else if (p.kind !== "wildcard") {
+          schemaFail(proof, `model fn ${fnName} uses a nested pattern in the ${v.name.name} arm`, "plain names or _ for fields", p.pos);
+        }
+      });
+      eqCtor.push(v.name.name);
+      eqBody.push(schemaTemplateFromExpr(proof, fn, enumName, variantTerms, fieldIndex, fieldTypes, paramIndex, arm.body));
+    }
+    fns.push({ name: fnName, ret: fn.returnType.name, params: paramTypes, eqCtor, eqBody });
+  }
+  return { name: enumName, variants, fns };
+}
+
 export function checkProject(loaded: LoadedProject): CheckedProject {
   const theorems: TheoremChecked[] = [];
   const premises: { name: string; goal: unknown }[] = [];
@@ -707,12 +986,11 @@ export function checkProject(loaded: LoadedProject): CheckedProject {
   for (const proof of loaded.proofs) {
     checkTreeModelBridge(loaded, proof);
     checkChainModelBridge(loaded, proof);
-    const cert = {
-      declared: loaded.declared,
-      premises,
-      proofs: [proofJson(proof)],
-    };
-    const { result, ms } = runKernel(cert);
+    const schema = buildEnumSchema(loaded, proof);
+    const cert = schema
+      ? { declared: loaded.declared, premises, proofs: [proofJson(proof)], schema }
+      : { declared: loaded.declared, premises, proofs: [proofJson(proof)] };
+        const { result, ms } = runKernel(cert);
     totalMs += ms;
     if (!result.ok) throw kernelFailure(result, proof, loaded);
     const r = result.theorems[0]!;
@@ -811,6 +1089,7 @@ const RULE_HELP: Record<string, string> = {
   bool_cases: "case split on a Bool value from the cited true and false facts",
   tree_induction: "binary-tree induction from the cited leaf and node facts",
   chain_induction: "linked-chain induction from the cited end and link facts",
+  enum_induction: "user-enum induction from the one fact per variant, using the file's bounded enum schema",
   intro: "introducing the block's given variables and assumptions",
 };
 

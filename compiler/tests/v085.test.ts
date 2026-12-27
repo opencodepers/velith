@@ -211,8 +211,8 @@ test("v0.85 pub syntax errors, parser and formatter", () => {
 
 test("v0.85 sorted-list proof checks sorted_cons, rejects the unsorted pair and runs sorted on C and Wasm", () => {
   const checked = provePaths([join(root, "stdlib/mathproof.vel")]);
-  assert.equal(checked.theorems.length, 18);
-  assert.equal(checked.totalSteps, 170);
+  assert.equal(checked.theorems.length, 20);
+  assert.equal(checked.totalSteps, 194);
   const byName = new Map(checked.theorems.map((t) => [t.name, t]));
   assert.ok(byName.has("sorted_cons"), "sorted_cons is checked");
   assert.ok(byName.has("sorted_unsorted_pair"), "sorted_unsorted_pair is checked");

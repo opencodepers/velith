@@ -86,7 +86,8 @@ export interface FnDecl extends Node {
 
 
 // ---- Proof declarations (v0.65) ----
-export type ProofType = "Nat" | "List<Nat>" | "Bool" | "Int" | "Tree" | "Chain";
+// Built-in proof types plus the declared schema enum name accepted since v0.88.
+export type ProofType = string;
 
 export interface ProofDecl extends Node {
   kind: "proof";

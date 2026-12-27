@@ -2,6 +2,17 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0196: Bounded user enum schema, Int division/remainder/ordering, sum lemmas, E0339 and REPL persistence (v0.88.0)
+
+Date: 2026-12-27. Status: accepted. Spec in `docs/spec/50-user-enum-schema-int-division-sum-lemmas-e0339-and-repl-persistence.md`.
+
+- **User enum induction is schema-driven and bounded, not general.** The kernel still has a fixed Velith program, so a certificate carries one enum schema: variants whose fields are only `Int` or the enum, constructor proof names in lower case, and model functions that are one unguarded `return match` with equations from Int literals, fields, later parameters, `+`/`-`/`*`, recursive same-function calls and constructors. The kernel interprets those equations and checks `enum_induction`; anything else fails `P013`. This keeps soundness tied to structural recursion on direct fields while giving a real user enum (`PList`) a checked induction theorem. General arbitrary-field enums, multiple/nested enums and arbitrary expressions remain open and are stated plainly.
+- **Int division is truncation toward zero and only non-zero divisors recombine.** `idiv`/`irem` reduce on literals with Velith's checked `/` and `%` semantics; recombination and remainder bounds apply only when the divisor is a non-zero literal or `ipos(succ(...))`/`ineg(...)`. False floor claims fail `P004`. No division-by-zero model, no floor/ceil or overflow theorem.
+- **Sum lemmas stay in the Nat list model.** `sum_append` and `sum_reverse` are checked by list induction; negative Int sums and machine overflow are out of scope.
+- **`E0339` is a checker diagnostic for same-scope immutable shadowing.** The span is the new binding name and the help line is identical on C and Wasm; inner-block shadowing is still allowed.
+- **REPL persistence is local plain JSON.** History goes to `~/.velith_repl_history` (or `VELITH_REPL_HISTORY`), and `:save`/`:load` use a session JSON file validated by the normal checker before replacing state. No encryption, merging, completion or in-REPL proof checking.
+- **Static site frontage stays at v0.87.0 this turn.** `docs/site-version.js`, page labels and `SITE_RELEASE` remain v0.87.0; `website-update-v0.88.0.md` gives the website chat all strings. The compiler, package, editor, install scripts and generated data are 0.88.0.
+
 ## D-0195: Site frontage moves to v0.87.0 with the shipped release (docs site v0.87.0, 2026-12-27)
 
 Date: 2026-12-27. Status: accepted.

@@ -4,10 +4,10 @@ window.VELITH_PROOF_DATA = {
   "generatedBy": "scripts/build_proof_data.mjs",
   "command": "node compiler/src/cli.ts prove stdlib/mathproof.vel stdlib/animproof.vel demos/mathx.vel examples/animproof.vel",
   "kernel": "stdlib/proof.vel",
-  "kernelLines": 3379,
+  "kernelLines": 4074,
   "totals": {
-    "theorems": 51,
-    "steps": 397
+    "theorems": 53,
+    "steps": 421
   },
   "animation": {
     "theorems": 31,
@@ -16,8 +16,8 @@ window.VELITH_PROOF_DATA = {
   "files": [
     {
       "file": "stdlib/mathproof.vel",
-      "theorems": 18,
-      "steps": 170
+      "theorems": 20,
+      "steps": 194
     },
     {
       "file": "stdlib/animproof.vel",
@@ -161,6 +161,20 @@ window.VELITH_PROOF_DATA = {
       "file": "stdlib/mathproof.vel",
       "line": 404,
       "steps": 35
+    },
+    {
+      "name": "sum_append",
+      "about": "append",
+      "file": "stdlib/mathproof.vel",
+      "line": 456,
+      "steps": 13
+    },
+    {
+      "name": "sum_reverse",
+      "about": "reverse",
+      "file": "stdlib/mathproof.vel",
+      "line": 482,
+      "steps": 11
     },
     {
       "name": "anim_add_zero_right",

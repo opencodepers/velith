@@ -559,3 +559,43 @@ rule and a compiled-source bridge, not a general rule for user enums. Still
 not proved: Int division, remainder, ordering or exponent laws; machine
 overflow; `List<Int>` lemmas; arbitrary user-enum functions. See spec chapter
 49.
+
+
+## 38.18 v0.88 additions: user enum schema induction, Int division/remainder/ordering
+
+v0.88 adds a bounded **user enum schema** to the kernel path. A proof file may
+declare one user enum whose fields are only `Int` or the enum itself, with
+model functions written as one unguarded `return match` over the first
+argument using only Int literals, fields, later parameters, `+`/`-`/`*`,
+recursive same-function calls on recursive fields and constructors. The
+compiler translates those equations into a schema in the proof certificate;
+the kernel interprets them for `reduce` and checks the generic
+`enum_induction` rule (one fact per variant in declaration order, field
+binders first, hypotheses for recursive fields next). Anything outside the
+bounded shape fails `P013` (`Enum schema bridge`). `stdlib/wideproof.vel`
+declares `enum PList { PNil, PCons(Int, PList) }`, `plen` and `pappend`, and
+proves `wide_plist_len_append` by `enum_induction` (8 steps); a false PList
+claim fails `P004`. This is still **not** general enum induction: no type
+parameters, Bool/List fields, multiple or nested enums, nested patterns or
+arbitrary source expressions.
+
+The kernel also adds fixed `idiv`, `irem` and `ipos` reductions with
+truncation toward zero. Checked theorems cover division/remainder
+recombination for positive and negative syntactic non-zero divisors
+(`wide_int_div_rem_pos`, `wide_int_div_rem_neg`), literal rounding
+(`wide_int_div_toward_zero`, `wide_int_rem_sign_dividend`,
+`wide_int_div_neg_divisor`, `wide_int_rem_neg_divisor`), the remainder
+magnitude bound `-d <= rem(a, d) <= d` (`wide_int_rem_bounds_pos`) and
+ordering preservation/cancellation (`wide_int_leq_add_right`,
+`wide_int_leq_add_cancel`). A false floor claim `idiv(-7, 2) == -4` and false
+`irem(-7, 2) == 1` are rejected with `P004`. Limits: no division-by-zero
+model, no general divisor-variable laws, no floor/ceil identities, no exponent
+or machine overflow/wraparound proof.
+
+`stdlib/mathproof.vel` adds `sum_append` and `sum_reverse` (Nat/List<Nat>
+model only; no negative Int sums, machine overflow or sorting theorem), taking
+it to **20 theorems / 194 steps** (268 explanation claims). With
+`stdlib/wideproof.vel` at **34 theorems / 159 steps** (281 explanation claims),
+the pair checks 54 theorems / 353 steps and all six proof files check **90
+theorems / 586 steps**. The kernel grows from 3379 to **4074 formatted lines**
+with no new axiom or trusted hole. See spec chapter 50.

@@ -4,7 +4,9 @@
 // Every input is compiled through the normal checker and back end, so REPL
 // behavior matches `velith run`; there is no separate evaluation engine.
 
-import { resolve } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { CompileError, formatDiagnostic } from "./diagnostics.ts";
 import { VERSION, buildWasm, emitC, runNative, runWasmBytes } from "./driver.ts";
@@ -14,12 +16,18 @@ const HELP = `REPL commands:
   :quit    leave the REPL (also :exit)
   :reset   forget stored definitions and bindings
   :show    print the stored source
+  :history print earlier input lines from the persistent history file
+  :save [path]  save definitions and bindings (default .velith-repl-session.json)
+  :load [path]  replace definitions and bindings from a saved session
 Other lines:
   fn / struct / enum / import / pub declarations are stored for later lines
   let / var declarations are stored and reused
   any other line is evaluated as an expression; its value is printed
 Back ends:
   native by default; start with \`velith repl --wasm\` for the Wasm back end
+Persistence (v0.88):
+  history is stored in ~/.velith_repl_history, or VELITH_REPL_HISTORY if set
+  :save writes JSON session text; :load validates it with the normal checker
 Limits:
   one-line definitions work; multiline { ... } definitions are collected
   until braces balance; local file imports resolve from the current folder
@@ -29,6 +37,47 @@ interface ReplState {
   defs: string[];
   bindings: string[];
   pending: string[] | null;
+  history: string[];
+  historyFile: string;
+}
+
+function defaultHistoryFile(): string {
+  return process.env.VELITH_REPL_HISTORY || join(homedir(), ".velith_repl_history");
+}
+
+function defaultSessionFile(): string {
+  return join(process.cwd(), ".velith-repl-session.json");
+}
+
+function loadHistory(file: string): string[] {
+  if (!existsSync(file)) return [];
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function appendHistory(state: ReplState, line: string): void {
+  const text = line.trim();
+  if (text.length === 0) return;
+  state.history.push(line);
+  if (state.history.length > 1000) state.history = state.history.slice(-1000);
+  try {
+    writeFileSync(state.historyFile, JSON.stringify(state.history));
+  } catch {
+    // A read-only home folder must not break the REPL session.
+  }
+}
+
+function validSession(data: unknown): data is { defs: string[]; bindings: string[] } {
+  if (!data || typeof data !== "object") return false;
+  const rec = data as { defs?: unknown; bindings?: unknown };
+  return (
+    Array.isArray(rec.defs) && rec.defs.every((x) => typeof x === "string") &&
+    Array.isArray(rec.bindings) && rec.bindings.every((x) => typeof x === "string")
+  );
 }
 
 function braceDelta(line: string): number {
@@ -101,8 +150,55 @@ function evaluate(opts: { wasm: boolean }, state: ReplState, line: string): void
       if (state.defs.length === 0 && state.bindings.length === 0) process.stdout.write("(empty)\n");
       for (const d of state.defs) process.stdout.write(d + "\n");
       for (const b of state.bindings) process.stdout.write(b + "\n");
+    } else if (cmd === ":history") {
+      if (state.history.length === 0) {
+        process.stdout.write("(no history)\n");
+      } else {
+        for (let i = 0; i < state.history.length; i++) {
+          process.stdout.write(`${i + 1} ${state.history[i]}\n`);
+        }
+      }
+    } else if (cmd === ":save") {
+      const rest = trimmed.slice(cmd.length).trim();
+      const path = rest.length > 0 ? resolve(process.cwd(), rest) : defaultSessionFile();
+      try {
+        writeFileSync(path, JSON.stringify({ defs: state.defs, bindings: state.bindings }) + "\n");
+        process.stdout.write(`Saved ${state.defs.length} definition(s) and ${state.bindings.length} binding(s) to ${path}\n`);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        process.stderr.write(`error[E0405]: cannot save REPL session to \`${path}\`: ${msg}\n = help: check the folder exists and is writable\n`);
+      }
+    } else if (cmd === ":load") {
+      const rest = trimmed.slice(cmd.length).trim();
+      const path = rest.length > 0 ? resolve(process.cwd(), rest) : defaultSessionFile();
+      try {
+        if (!existsSync(path)) {
+          process.stderr.write(`error[E0405]: REPL session file \`${path}\` does not exist\n = help: save a session first with :save ${rest}\n`);
+        } else {
+          const parsed = JSON.parse(readFileSync(path, "utf8"));
+          if (!validSession(parsed)) {
+            process.stderr.write(`error[E0405]: \`${path}\` is not a REPL session file\n = help: use a file written by :save\n`);
+          } else {
+            const candidate: ReplState = {
+              defs: parsed.defs,
+              bindings: parsed.bindings,
+              pending: null,
+              history: state.history,
+              historyFile: state.historyFile,
+            };
+            emitC(file, assemble(candidate, []));
+            state.defs = parsed.defs;
+            state.bindings = parsed.bindings;
+            state.pending = null;
+            process.stdout.write(`Loaded ${state.defs.length} definition(s) and ${state.bindings.length} binding(s) from ${path}\n`);
+          }
+        }
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        process.stderr.write(`error[E0405]: cannot load REPL session from \`${path}\`: ${msg}\n = help: use a file written by :save and check the definitions still compile\n`);
+      }
     } else {
-      process.stderr.write(`error[E0405]: unknown REPL command \`${cmd}\`\n = help: use :help, :quit, :reset or :show\n`);
+      process.stderr.write(`error[E0405]: unknown REPL command \`${cmd}\`\n = help: use :help, :quit, :reset, :show, :history, :save or :load\n`);
     }
     return;
   }
@@ -173,7 +269,14 @@ function evaluate(opts: { wasm: boolean }, state: ReplState, line: string): void
 }
 
 export async function runReplCommand(opts: { wasm: boolean }): Promise<number> {
-  const state: ReplState = { defs: [], bindings: [], pending: null };
+  const historyFile = defaultHistoryFile();
+  const state: ReplState = {
+    defs: [],
+    bindings: [],
+    pending: null,
+    history: loadHistory(historyFile),
+    historyFile,
+  };
   const tty = Boolean(process.stdin.isTTY);
   const rl = createInterface({
     input: process.stdin,
@@ -181,6 +284,9 @@ export async function runReplCommand(opts: { wasm: boolean }): Promise<number> {
     terminal: tty,
     prompt: "velith> ",
   });
+  if (tty && state.history.length > 0) {
+    (rl as unknown as { history: string[] }).history = state.history.slice().reverse();
+  }
   if (tty) {
     process.stdout.write(`Velith REPL v${VERSION} (native` + (opts.wasm ? " via Wasm" : "") + ")\n");
     process.stdout.write("Type :help for commands, :quit to exit.\n");
@@ -188,6 +294,7 @@ export async function runReplCommand(opts: { wasm: boolean }): Promise<number> {
   }
   await new Promise<void>((done) => {
     rl.on("line", (line: string) => {
+      appendHistory(state, line);
       evaluate(opts, state, line);
       if (tty) rl.prompt();
     });

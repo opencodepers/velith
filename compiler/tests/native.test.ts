@@ -187,9 +187,9 @@ test("native: exit code from main -> Int", () => {
 
 test("native: variable shadowing and C name clashes", () => {
   const r = runVelith(`fn main() {
-  let x = 1
+  var x = 1
   print(x)
-  let x = x + 10
+  x = x + 10
   print(x)
   if true {
     let x = "inner"

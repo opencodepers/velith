@@ -57,8 +57,11 @@ test("checker: Int and Float do not mix without coercion", () => {
   assert.equal(errorCode("fn f(x: Float) { }\nfn main() { let i = 1; f(i) }"), "E0301");
 });
 
-test("checker: shadowing in the same block is allowed", () => {
-  compileSource("t.vel", `fn main() { let x = 1; let x = "two"; print(x) }`);
+test("checker: same-block shadowing of an immutable binding is E0339 and inner-block shadowing is allowed", () => {
+  assert.equal(
+    errorCode(`fn main() { let x = 1; let x = "two"; print(x) }`, "t.vel"),
+    "E0339",
+  );
   compileSource(
     "t.vel",
     `fn main() {

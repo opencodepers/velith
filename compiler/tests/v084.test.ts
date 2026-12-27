@@ -143,18 +143,18 @@ test("v0.84 recursion limit is 4096 frames with E0332 in C and Wasm", () => {
 
 test("v0.84 Int induction proves Int addition commutativity and rejects bad uses", () => {
   const checked = provePaths([join(root, "stdlib/wideproof.vel")]);
-  assert.equal(checked.theorems.length, 23);
-  assert.equal(checked.totalSteps, 136);
+  assert.equal(checked.theorems.length, 34);
+  assert.equal(checked.totalSteps, 159);
   const theorem = checked.theorems.find((t) => t.name === "wide_int_add_comm");
   assert.ok(theorem, "wide_int_add_comm is checked");
   assert.equal(theorem.steps, 13);
   const human = run(["prove", "../stdlib/wideproof.vel"]);
   assert.equal(human.status, 0, human.stderr);
   assert.match(human.stdout, /wide_int_add_comm .* 13 steps/);
-  assert.match(human.stdout, /checked 23 theorem\(s\), 136 step\(s\)/);
+  assert.match(human.stdout, /checked 34 theorem\(s\), 159 step\(s\)/);
   const explain = run(["explain", "--check", "../stdlib/wideproof.vel"]);
   assert.equal(explain.status, 0, explain.stderr);
-  assert.match(explain.stdout, /wideproof\.explain\.txt: 221 claims, 23 theorem\(s\)/);
+  assert.match(explain.stdout, /wideproof\.explain\.txt: 281 claims, 34 theorem\(s\)/);
 
   const dir = mkdtempSync(join(tmpdir(), "velith-v084-"));
   try {

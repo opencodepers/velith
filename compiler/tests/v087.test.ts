@@ -28,8 +28,8 @@ function firstLine(text: string): string {
 
 test("v0.87 Chain induction and Int laws are proved; false claims and drifted bridges are rejected", () => {
   const checked = provePaths([join(root, "stdlib/wideproof.vel")]);
-  assert.equal(checked.theorems.length, 23);
-  assert.equal(checked.totalSteps, 136);
+  assert.equal(checked.theorems.length, 34);
+  assert.equal(checked.totalSteps, 159);
   const byName = new Map(checked.theorems.map((t) => [t.name, t]));
   for (const [name, about] of [
     ["wide_int_mul_sub_distrib", "wide_imul"],
@@ -50,10 +50,10 @@ test("v0.87 Chain induction and Int laws are proved; false claims and drifted br
   const human = runCli(["prove", "../stdlib/wideproof.vel"]);
   assert.equal(human.status, 0, human.stderr);
   assert.match(human.stdout, /wide_chain_len_append about cappend - 8 steps/);
-  assert.match(human.stdout, /checked 23 theorem\(s\), 136 step\(s\)/);
+  assert.match(human.stdout, /checked 34 theorem\(s\), 159 step\(s\)/);
   const explain = runCli(["explain", "--check", "../stdlib/wideproof.vel"]);
   assert.equal(explain.status, 0, explain.stderr);
-  assert.match(explain.stdout, /wideproof\.explain\.txt: 221 claims, 23 theorem\(s\)/);
+  assert.match(explain.stdout, /wideproof\.explain\.txt: 281 claims, 34 theorem\(s\)/);
 
   const dir = mkdtempSync(join(tmpdir(), "velith-v087-proof-"));
   try {

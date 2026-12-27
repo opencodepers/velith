@@ -226,7 +226,9 @@ export class Parser {
   private parseProofType(): ProofType {
     this.proofSkip();
     const t = this.peek();
-    if (t.kind === "ident" && (t.text === "Nat" || t.text === "Bool" || t.text === "Int" || t.text === "Tree" || t.text === "Chain")) {
+    if (t.kind === "ident" && t.text !== "List" && /^[A-Z][A-Za-z0-9_]*$/.test(t.text)) {
+      // v0.88: accept a declared user enum name as a proof type; the kernel
+      // checks it against the file's enum schema and rejects unknown names.
       this.advance();
       return t.text as ProofType;
     }
@@ -243,7 +245,7 @@ export class Parser {
       this.expect(">", "`>` to close `List<Nat>`");
       return "List<Nat>";
     }
-    throw err("E0201", `expected a proof type (Nat, List<Nat>, Bool, Int, Tree or Chain), found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length));
+    throw err("E0201", `expected a proof type (Nat, List<Nat>, Bool, Int, Tree, Chain or a declared enum name), found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length));
   }
 
   private parseProof(): ProofDecl {
