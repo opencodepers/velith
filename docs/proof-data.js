@@ -4,7 +4,7 @@ window.VELITH_PROOF_DATA = {
   "generatedBy": "scripts/build_proof_data.mjs",
   "command": "node compiler/src/cli.ts prove stdlib/mathproof.vel stdlib/animproof.vel demos/mathx.vel examples/animproof.vel",
   "kernel": "stdlib/proof.vel",
-  "kernelLines": 3154,
+  "kernelLines": 3169,
   "totals": {
     "theorems": 51,
     "steps": 397

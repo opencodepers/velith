@@ -157,9 +157,11 @@ Wasm report the same diagnostic:
 | `E0333` | `error[E0333]: function \`m::f\` is private in module \`m\`` | private function called or used as a value from another module |
 | `E0334` | `error[E0334]: struct \`m::S\` is private in module \`m\`` | private struct used in a literal or type annotation from another module |
 | `E0335` | `error[E0335]: enum \`m::E\` is private in module \`m\`` | private enum used in a value, pattern or type annotation from another module |
+| `E0336` (v0.86) | `error[E0336]: field \`m::S.x\` is private in module \`m\`` | private struct field read, written or given in a literal from another module |
+| `E0337` (v0.86) | `error[E0337]: method \`m::S.f\` is private in module \`m\`` | private method called or used as a value from another module |
 
-`pub(pkg) fn` is `E0202` (`pub(pkg)` visibility is not supported yet);
-`pub` inside a block or on a proof is `E0203`. The rules are in chapter 06.
+`pub(pkg) fn` and `pub(pkg)` on a field are `E0202` (`pub(pkg)` visibility is not supported yet);
+`pub` inside a block, on a proof or on an enum variant is `E0203`. The rules are in chapter 06.
 
 ## Fallible standard library calls
 

@@ -79,6 +79,75 @@ fn trim_end(s: String) -> String {
     return slice(s, 0, end)
 }
 
+// Split text into words on runs of ASCII whitespace: space, tab, LF and CR
+// (v0.86). Leading and trailing whitespace is skipped; empty input or only
+// whitespace gives []. Other Unicode spaces are not separators.
+fn split_words(s: String) -> List<String> {
+    let out: List<String> = []
+    let n = len(s)
+    var i = 0
+    while i < n {
+        while i < n && is_space_byte(byte_at(s, i)) {
+            i = i + 1
+        }
+        let start = i
+        while i < n && !is_space_byte(byte_at(s, i)) {
+            i = i + 1
+        }
+        if i > start {
+            push(out, slice(s, start, i))
+        }
+    }
+    return out
+}
+
+// Put prefix at the start of every line (v0.86). Lines break on LF only.
+// Empty input returns ""; CRLF and a trailing LF are kept byte for byte;
+// no prefix is added after a final LF. A bare CR is not a line break.
+fn indent_lines(s: String, prefix: String) -> String {
+    if len(s) == 0 {
+        return ""
+    }
+    let out = Builder { parts: [] }
+    out.push(prefix)
+    var start = 0
+    var i = 0
+    while i < len(s) {
+        if byte_at(s, i) == 10 {
+            out.push(slice(s, start, i + 1))
+            start = i + 1
+            if start < len(s) {
+                out.push(prefix)
+            }
+        }
+        i = i + 1
+    }
+    if start < len(s) {
+        out.push(slice(s, start, len(s)))
+    }
+    return out.to_string()
+}
+
+// Count non-overlapping occurrences of needle in s by bytes (v0.86).
+// An empty needle returns 0; overlapping matches are not counted.
+fn count_occurrences(s: String, needle: String) -> Int {
+    let n = len(needle)
+    if n == 0 {
+        return 0
+    }
+    var count = 0
+    var i = 0
+    while i + n <= len(s) {
+        if slice(s, i, i + n) == needle {
+            count = count + 1
+            i = i + n
+        } else {
+            i = i + 1
+        }
+    }
+    return count
+}
+
 // Split text into lines on LF (v0.85). One CR just before LF is removed.
 // Empty input returns []. A bare CR is not a line break; Unicode line separators
 // are not recognized; a trailing LF does not add a final empty line.

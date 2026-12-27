@@ -518,11 +518,20 @@ export class Parser {
       if (this.check("eof")) {
         throw err("E0202", "unexpected end of file: the struct field list is not closed", name.pos, name.name.length, "add a `}` after the last field");
       }
-      const fname = this.expectIdent("a field name");
+      let fieldPub = false;
+      if (this.check("pub")) {
+        const pubTok = this.advance();
+        fieldPub = true;
+        if (this.check("(")) {
+          throw err("E0202", "`pub(pkg)` visibility is not supported yet", this.posOf(pubTok), 3, "use `pub` for a field exported to other modules");
+        }
+        this.skipNewlines();
+      }
+      const fname = this.expectIdent(fieldPub ? "a field name after `pub`" : "a field name");
       this.expect(":", "`:` after the field name", `write fields as \`name: Type\``);
       this.skipNewlines();
       const ftype = this.parseType();
-      fields.push({ name: fname, type: ftype, pos: fname.pos });
+      fields.push({ name: fname, type: ftype, pos: fname.pos, pub: fieldPub || undefined });
       if (this.check("}")) break;
       if (this.check(",")) {
         this.advance();
@@ -550,6 +559,10 @@ export class Parser {
     while (!this.check("}")) {
       if (this.check("eof")) {
         throw err("E0202", "unexpected end of file: the enum variant list is not closed", name.pos, name.name.length, "add a `}` after the last variant");
+      }
+      if (this.check("pub")) {
+        const pubTok = this.peek();
+        throw err("E0203", "`pub` is only allowed on top-level declarations and struct fields", this.posOf(pubTok), 3, "enum payload fields stay public; remove `pub` here");
       }
       const vname = this.expectIdent("a variant name");
       const fields: TypeExpr[] = [];

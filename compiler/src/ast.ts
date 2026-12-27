@@ -38,6 +38,10 @@ export interface StructDecl extends Node {
   name: Ident;
   /** True when declared with `pub` (v0.85). */
   pub?: boolean;
+  /** Module name the declaration came from, set by the module loader (v0.86). */
+  ownerModule?: string;
+  /** Original source name before module prefixing (v0.86). */
+  originName?: string;
   fields: FieldDecl[];
   closeOffset?: number;
 }
@@ -45,6 +49,8 @@ export interface StructDecl extends Node {
 export interface FieldDecl extends Node {
   name: Ident;
   type: TypeExpr;
+  /** True when the field is declared with `pub` (v0.86). */
+  pub?: boolean;
 }
 
 export interface EnumDecl extends Node {
@@ -66,6 +72,8 @@ export interface FnDecl extends Node {
   name: Ident;
   /** True when declared with `pub` (v0.85). */
   pub?: boolean;
+  /** Module name the declaration came from, set by the module loader (v0.86). */
+  ownerModule?: string;
   /** Receiver of a struct method: `fn (p: Point) len() ...`. */
   receiver?: Param | null;
   typeParams: Ident[];

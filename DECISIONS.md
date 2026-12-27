@@ -10,6 +10,33 @@ Date: 2026-12-27. Status: accepted.
 - **Guards pin both halves.** `scripts/check_site.mjs` sets `SITE_RELEASE`, the site frontage guard, the site release constant and the comment to 0.85.0, while the compiler package and README guards already expect 0.85.0 and the historical v0.84 proofs guard stays. The old release assertions in the v031-v081 Node tests now expect 0.85.0; historical roadmap loops and generated-data assertions stay.
 - **Stay in scope.** Specs, generated data (`built-data.js`, `proof-data.js`, `studio-gallery-data.js`, `playground-compiler.js`, `velith.js`), `home.css`, the OpenHunts and Launch Llama badges and the phone hero rules are untouched, and no new tag is created.
 
+## D-0193: Int multiplication laws, opt-in field/method visibility and stdlib helpers (v0.86.0)
+
+- **Int multiplication is reduced, not axiomatized.** `stdlib/proof.vel`
+  extends the fixed `imul` reduction with sign normalization and distribution
+  over `iadd` on both sides, growing 3154 -> 3169 formatted lines with no new
+  proof rule, axiom or trusted hole. `stdlib/wideproof.vel` proves six laws
+  about real `wide_imul` (commutativity, associativity, distribution, zero,
+  one, negation), 17 theorems / 118 steps, 183 explanation claims, six files
+  71 theorems / 521 steps. Int division, remainder, ordering, exponent,
+  machine overflow and `List<Int>` lemmas stay open, as does general enum
+  induction.
+- **Field and method visibility are opt-in and keep v0.85 code valid.** A
+  struct with at least one `pub` field exports only `pub` fields; one with no
+  `pub` field keeps every field public. The same rule applies per receiver
+  type for methods. Private access across modules fails in the shared checker
+  with `E0336` (field) or `E0337` (method) so C and Wasm agree; `pub(pkg)`
+  on a field is `E0202` and `pub` on an enum variant is `E0203`. Enum payload
+  fields stay public; there is no `pub(pkg)` or friend access.
+- **New stdlib helpers are byte-based and strict.** `std::text` adds
+  `split_words`, `indent_lines` and `count_occurrences` (ASCII byte
+  semantics); `std::time` adds `iso_datetime`, `days_from_iso` (strict
+  four-digit `YYYY-MM-DD` with named errors) and `weekday_name` (English
+  only). Limits are written in spec chapter 48.
+- **Site frontage stays at v0.85.0 in this repo.** The website chat updates
+  the static labels from `website-update-v0.86.0.md`; the compiler, package,
+  editor and install scripts are 0.86.0.
+
 ## D-0192: `pub` visibility, sorted-list predicate and text helpers (v0.85.0)
 
 Date: 2026-12-27. Status: accepted. Spec in `docs/spec/47-pub-visibility-sorted-lists-and-text-helpers.md`.

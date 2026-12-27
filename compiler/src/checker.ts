@@ -64,7 +64,13 @@ export interface FnSig {
 
 export interface StructInfo {
   name: string;
-  fields: { name: string; type: Type; pos: Pos }[];
+  fields: { name: string; type: Type; pos: Pos; public: boolean }[];
+  /** Source module, for cross-module field visibility (v0.86). */
+  ownerModule?: string;
+  /** Source name before module prefixing (v0.86). */
+  originName?: string;
+  /** True when at least one field is marked `pub` (v0.86). */
+  explicitFields?: boolean;
 }
 
 export interface EnumInfo {
@@ -147,8 +153,8 @@ type Constraint =
   | { kind: "push"; list: Type; value: Type; pos: Pos }
   | { kind: "varUnit"; name: string; type: Type; pos: Pos }
   | { kind: "returnPath"; sig: FnSig }
-  | { kind: "fieldRead"; base: Type; field: string; result: Type; pos: Pos }
-  | { kind: "fieldAssign"; base: Type; field: string; result: Type; value: Type; pos: Pos }
+  | { kind: "fieldRead"; base: Type; field: string; result: Type; pos: Pos; module?: string }
+  | { kind: "fieldAssign"; base: Type; field: string; result: Type; value: Type; pos: Pos; module?: string }
   | { kind: "indexRead"; base: Type; result: Type; pos: Pos }
   | { kind: "callReturn"; result: Type; sig: FnSig; map: Map<string, Type>; pos: Pos };
 
@@ -203,6 +209,9 @@ class Checker {
   private fnScopes: Map<string, FnSig>[] = [];
   private blockFns = new WeakMap<Block, Map<string, FnSig>>();
   private methods = new Map<string, Map<string, FnSig>>();
+  private methodVisibility = new Map<string, { pub: boolean; ownerModule: string }>();
+  private methodExplicit = new Set<string>();
+  private currentModule = "";
   private callTargets = new Map<Expr, FnSig>();
   private methodCalls = new Map<Expr, FnSig>();
   private fnRefs = new Map<Expr, FnSig>();
@@ -275,12 +284,19 @@ class Checker {
         if (item.fields.length === 0) {
           throw err("E0320", `struct \`${item.name.name}\` needs at least one field`, item.name.pos, item.name.name.length, "add fields, for example `x: Float`");
         }
-        const info: StructInfo = { name: item.name.name, fields: [] };
+        const explicitFields = item.fields.some((f) => f.pub === true);
+        const info: StructInfo = {
+          name: item.name.name,
+          fields: [],
+          ownerModule: item.ownerModule ?? "",
+          originName: item.originName ?? item.name.name,
+          explicitFields,
+        };
         for (const f of item.fields) {
           if (info.fields.some((x) => x.name === f.name.name)) {
             throw err("E0320", `field \`${f.name.name}\` is declared more than once in struct \`${item.name.name}\``, f.name.pos, f.name.name.length, "field names must be unique in a struct");
           }
-          info.fields.push({ name: f.name.name, type: this.resolveTypeExpr(f.type, []), pos: f.name.pos });
+          info.fields.push({ name: f.name.name, type: this.resolveTypeExpr(f.type, []), pos: f.name.pos, public: explicitFields ? f.pub === true : true });
         }
         this.structs.set(info.name, info);
       } else if (item.kind === "enum") {
@@ -313,6 +329,8 @@ class Checker {
           throw err("E0323", `method \`${recvType.name}.${orig}\` cannot declare type parameters`, fn.name.pos, orig.length, "methods cannot be generic yet; use a top-level generic function instead");
         }
         const name = `${recvType.name}$${orig}`;
+        this.methodVisibility.set(name, { pub: fn.pub === true, ownerModule: fn.ownerModule ?? "" });
+        if (fn.pub === true) this.methodExplicit.add(recvType.name);
         if (this.signatures.has(name) || this.methods.get(recvType.name)?.has(orig)) {
           throw err("E0311", `method \`${orig}\` is declared more than once on struct \`${recvType.name}\``, fn.name.pos, orig.length, "method names must be unique on a struct");
         }
@@ -348,6 +366,7 @@ class Checker {
       const fn = item;
       const sig = this.signatures.get(fn.name.name)!;
       this.ctx = { sig, loopDepth: 0 };
+      this.currentModule = fn.ownerModule ?? "";
       this.scopes = [new Map()];
       this.captureScopes = null;
       this.fnScopes = [];
@@ -356,6 +375,7 @@ class Checker {
       }
       this.checkBlock(fn.body);
       this.ctx = null;
+      this.currentModule = "";
       this.constraints.push({ kind: "returnPath", sig });
     }
 
@@ -671,6 +691,49 @@ class Checker {
     if (!info) return null;
     const f = info.fields.find((x) => x.name === field);
     return f ? f.type : null;
+  }
+
+  private displayStruct(name: string): string {
+    const info = this.structs.get(name);
+    if (!info) return name;
+    const origin = info.originName ?? name;
+    return info.ownerModule ? `${info.ownerModule}::${origin}` : origin;
+  }
+
+  // v0.86: a struct with at least one `pub` field exports only its `pub`
+  // fields; a struct with no `pub` field keeps every field public.
+  private checkFieldAccess(structName: string, field: string, pos: Pos, length: number): void {
+    const info = this.structs.get(structName);
+    if (!info || !info.explicitFields) return;
+    const owner = info.ownerModule ?? "";
+    if (owner === this.currentModule) return;
+    const f = info.fields.find((x) => x.name === field);
+    if (!f || f.public) return;
+    throw err(
+      "E0336",
+      `field \`${this.displayStruct(structName)}.${field}\` is private in module \`${owner}\``,
+      pos,
+      length,
+      `the struct uses explicit field exports: add \`pub\` before this field in module \`${owner}\`, or use a public field`,
+    );
+  }
+
+  // v0.86: a receiver type with at least one `pub` method exports only its
+  // `pub` methods; a type with no `pub` method keeps every method exported.
+  private checkMethodAccess(structName: string, method: string, pos: Pos, length: number): void {
+    if (!this.methodExplicit.has(structName)) return;
+    const info = this.methodVisibility.get(`${structName}$${method}`);
+    if (!info) return;
+    const owner = info.ownerModule || this.structs.get(structName)?.ownerModule || "";
+    if (owner === this.currentModule) return;
+    if (info.pub) return;
+    throw err(
+      "E0337",
+      `method \`${this.displayStruct(structName)}.${method}\` is private in module \`${owner}\``,
+      pos,
+      length,
+      `the type uses explicit method exports: add \`pub\` before this method in module \`${owner}\`, or call a public method`,
+    );
   }
 
   private fieldNames(structName: string): string {
@@ -1071,6 +1134,7 @@ class Checker {
       if (!ft) {
         throw err("E0320", `struct \`${bt.name}\` has no field \`${fieldName}\``, target.field.pos, fieldName.length, `fields of \`${bt.name}\`: ${this.fieldNames(bt.name)}`);
       }
+      this.checkFieldAccess(bt.name, fieldName, target.field.pos, fieldName.length);
       const vt = this.checkExpr(value, ft);
       this.unify(ft, vt, value.pos, `field \`${fieldName}\` has type \`${typeToString(ft)}\``);
       this.exprTypes.set(target, ft);
@@ -1080,7 +1144,7 @@ class Checker {
       const vt = this.checkExpr(value);
       const result = freshVar();
       this.exprTypes.set(target, result);
-      this.constraints.push({ kind: "fieldAssign", base: b.type, field: fieldName, result, value: vt, pos: target.field.pos });
+      this.constraints.push({ kind: "fieldAssign", base: b.type, field: fieldName, result, value: vt, pos: target.field.pos, module: this.currentModule });
       return;
     }
     throw err("E0320", `cannot assign to a field of \`${baseName}\`: \`${typeToString(bt)}\` is not a struct`, target.field.pos, fieldName.length, "field access works on structs only");
@@ -1374,6 +1438,7 @@ class Checker {
       if (ft === null) {
         throw err("E0320", `struct \`${name}\` has no field \`${fname}\``, f.name.pos, fname.length, `fields of \`${name}\`: ${this.fieldNames(name)}`);
       }
+      this.checkFieldAccess(name, fname, f.name.pos, fname.length);
       const vt = this.checkExpr(f.value, ft);
       this.unify(ft, vt, f.value.pos, `field \`${fname}\` has type \`${typeToString(ft)}\``);
       values.set(fname, f.value);
@@ -1412,16 +1477,18 @@ class Checker {
       if (ft === null) {
         const msig = this.methods.get(b.name)?.get(fname);
         if (msig) {
+          this.checkMethodAccess(b.name, fname, e.field.pos, fname.length);
           this.methodRefs.set(e, msig);
           return { kind: "Fn", params: msig.params.slice(1), ret: msig.returnType };
         }
         throw err("E0320", `struct \`${b.name}\` has no field \`${fname}\``, e.field.pos, fname.length, `fields of \`${b.name}\`: ${this.fieldNames(b.name)}`);
       }
+      this.checkFieldAccess(b.name, fname, e.field.pos, fname.length);
       return ft;
     }
     if (b.kind === "Var") {
       const result = freshVar();
-      this.constraints.push({ kind: "fieldRead", base: bt, field: fname, result, pos: e.field.pos });
+      this.constraints.push({ kind: "fieldRead", base: bt, field: fname, result, pos: e.field.pos, module: this.currentModule });
       return result;
     }
     if (b.kind === "Param") {
@@ -1927,6 +1994,7 @@ class Checker {
       throw err("E0320", `cannot call method \`${mname}\` on a value of type \`${typeToString(bt)}\``, e.method.pos, mname.length, "methods work on structs only");
     }
     const sig = this.methods.get(b.name)?.get(mname);
+    if (sig) this.checkMethodAccess(b.name, mname, e.method.pos, mname.length);
     if (!sig) {
       const hint = `methods of \`${b.name}\`: ${this.methodNames(b.name) || "none"}`;
       const ftype = this.lookupField(b.name, mname);
@@ -3170,6 +3238,9 @@ class Checker {
         if (ft === null) {
           throw err("E0320", `struct \`${b.name}\` has no field \`${c.field}\``, c.pos, c.field.length, `fields of \`${b.name}\`: ${this.fieldNames(b.name)}`);
         }
+        this.currentModule = c.module ?? "";
+        this.checkFieldAccess(b.name, c.field, c.pos, c.field.length);
+        this.currentModule = "";
         this.unify(c.result, ft, c.pos);
         return;
       }
@@ -3186,6 +3257,9 @@ class Checker {
         if (ft === null) {
           throw err("E0320", `struct \`${b.name}\` has no field \`${c.field}\``, c.pos, c.field.length, `fields of \`${b.name}\`: ${this.fieldNames(b.name)}`);
         }
+        this.currentModule = c.module ?? "";
+        this.checkFieldAccess(b.name, c.field, c.pos, c.field.length);
+        this.currentModule = "";
         this.unify(c.result, ft, c.pos);
         this.unify(ft, c.value, c.pos, `field \`${c.field}\` has type \`${typeToString(ft)}\``);
         return;

@@ -1225,6 +1225,21 @@ fn norm_imul(a: Sexp, b: Sexp) -> Sexp {
             return norm_ineg(x)
         }
     }
+    // v0.86: integer multiplication normalizes signs and distributes over
+    // addition on both sides. This is a fixed reduction rule, not a new axiom:
+    // it is the ring normalization of the checked Int model.
+    if head(x) == "ineg" && len(as_list(x)) == 2 {
+        return norm_ineg(norm_imul(arg(x, 1), y))
+    }
+    if head(y) == "ineg" && len(as_list(y)) == 2 {
+        return norm_ineg(norm_imul(x, arg(y, 1)))
+    }
+    if head(x) == "iadd" && len(as_list(x)) == 3 {
+        return norm_iadd(norm_imul(arg(x, 1), y), norm_imul(arg(x, 2), y))
+    }
+    if head(y) == "iadd" && len(as_list(y)) == 3 {
+        return norm_iadd(norm_imul(x, arg(y, 1)), norm_imul(x, arg(y, 2)))
+    }
     return mk_bin("imul", x, y)
 }
 

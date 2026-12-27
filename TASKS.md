@@ -1,5 +1,14 @@
 # Tasks
 
+## Release v0.86.0 Int multiplication laws, field and method visibility and stdlib helpers (2026-12-27)
+
+- [x] Kernel `imul` sign/distribution normalization (3169 lines, no new axiom/rule); six Int multiplication theorems in `stdlib/wideproof.vel` (17 theorems / 118 steps, 183 explanation claims, six files 71 / 521); false claim P004 test; spec chapters 38/48 and `docs/proofs.html` updated with honest limits (general enum induction still open).
+- [x] `pub` on struct fields and methods parsed, formatted and checked end to end on C and Wasm with `E0336`/`E0337`, `pub(pkg)` field `E0202`, enum-variant `pub` `E0203`; v0.85 all-visible compatibility preserved; spec chapters 06/16/48 and mirrors.
+- [x] `std::text` `split_words`, `indent_lines`, `count_occurrences`; `std::time` `iso_datetime`, `days_from_iso`, `weekday_name`; C and Wasm tests, limits documented in spec chapters 13/48.
+- [x] `compiler/tests/v086.test.ts` (5 tests, 486 Node total), old version/count assertions updated, version 0.86.0, generated proof/built/gallery/playground data rebuilt, full checks green (site frontage left at v0.85.0).
+- [x] Release v0.86.0: PR, merge on green, delete branch, tag, GitHub release with tar.gz, zip and SHA256SUMS; verify through API; write `website-update-v0.86.0.md`.
+- Left for later: general enum induction (needs proof-language design for user constructors/model functions) and debugger (no gdb/lldb/clang in this VM to verify DWARF breakpoints).
+
 ## Release v0.85.0 pub visibility, sorted lists and text helpers (2026-12-27)
 
 - [x] Wasm CLI prints `error[E0330]`, `E0331` and `E0332` without `internal error: `; first-line C/Wasm CLI test added.

@@ -1804,9 +1804,9 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// Site frontage is v0.85.0; compiler and docs release is v0.85.0.
+// Site frontage is v0.85.0; compiler and docs release is v0.86.0.
 ok(SITE_RELEASE === "0.85.0", "scripts/check_site.mjs", "site release constant is not 0.85.0");
-ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.85.0", "compiler/package.json", "compiler version must be 0.85.0 for this release");for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
+ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.86.0", "compiler/package.json", "compiler version must be 0.86.0 for this release");for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
   ok(text.includes("v0.78.1") || text.includes("0.78.1"), rel, "release notes, spec or docs do not mention site release 0.78.1");
   ok(text.includes("v0.78.2") || text.includes("0.78.2"), rel, "release notes, spec or docs do not mention site release 0.78.2");
@@ -1839,7 +1839,7 @@ ok(fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("45-immersive.md
 ok(fs.readFileSync("README.md", "utf8").includes("45-immersive.md"), "README.md", "README spec list does not link 45-immersive.md");
 const readmeText = fs.readFileSync("README.md", "utf8");
 const readmeFlat = readmeText.replace(/^\s*>\s?/gm, "").replace(/\s+/g, " ");
-ok(/Status: early development[^\n]*v0\.85\.0/.test(readmeText) && readmeText.includes("27 December 2026"), "README.md", "README status header does not name v0.85.0 and its release date");
+ok(/Status: early development[^\n]*v0\.86\.0/.test(readmeText) && readmeText.includes("27 December 2026"), "README.md", "README status header does not name v0.86.0 and its release date");
 ok(!readmeText.includes("v0.71.0"), "README.md", "README still carries the stale v0.71.0 status");
 ok(readmeText.includes("https://github.com/opencodepers/velith/releases") && readmeText.includes("[CHANGELOG](CHANGELOG.md)"), "README.md", "README header does not link releases and CHANGELOG");
 ok(readmeText.includes("examples/treefold.vel") && readmeText.includes("tree size 4 fold 10 mirrored fold 10"), "README.md", "README does not show the runnable recursive enum example and its real output");
@@ -1877,6 +1877,15 @@ ok(proofsHtml.includes("v0.85.0") && proofsHtml.includes("sorted_cons") && proof
 ok(readmeText.includes("47-pub-visibility-sorted-lists-and-text-helpers.md"), "README.md", "README docs list does not link spec 47");
 ok(fs.readFileSync(path.join(docs, "spec", "47-pub-visibility-sorted-lists-and-text-helpers.md"), "utf8").includes("E0335") && fs.readFileSync(path.join(docs, "spec", "47-pub-visibility-sorted-lists-and-text-helpers.md"), "utf8").includes("sorted_unsorted_pair") && fs.readFileSync(path.join(docs, "spec", "47-pub-visibility-sorted-lists-and-text-helpers.md"), "utf8").includes("split_lines"), "docs/spec/47-pub-visibility-sorted-lists-and-text-helpers.md", "spec 47 is missing pub, sorted or text rules");
 ok(fs.existsSync(path.join(docs, "docs", "spec", "47-pub-visibility-sorted-lists-and-text-helpers.md")), "docs/docs/spec/47-pub-visibility-sorted-lists-and-text-helpers.md", "spec 47 mirror is missing");
+const spec48Path = path.join(docs, "spec", "48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md");
+const spec48 = fs.readFileSync(spec48Path, "utf8");
+ok(spec48.includes("E0336") && spec48.includes("E0337") && spec48.includes("wide_int_mul_comm") && spec48.includes("17 theorems / 118 steps") && spec48.includes("71 theorems /\n521 steps") && spec48.includes("iso_datetime") && spec48.includes("count_occurrences"), "docs/spec/48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md", "spec 48 is missing v0.86 proof, visibility or stdlib rules");
+ok(fs.readFileSync(path.join(docs, "docs", "spec", "48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md"), "utf8") === spec48, "docs/docs/spec/48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md", "spec 48 mirror is not byte-identical");
+ok(fs.readFileSync("docs/spec/README.md", "utf8").includes("48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md") && fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md"), "docs/spec/README.md", "spec index does not list chapter 48");
+ok(readmeText.includes("48-int-multiplication-field-and-method-visibility-and-stdlib-helpers.md"), "README.md", "README docs list does not link spec 48");
+ok(proofsHtml.includes("v0.86.0") && proofsHtml.includes("wide_int_mul_comm") && proofsHtml.includes("17 theorems / 118 steps") && proofsHtml.includes("71 theorems / 521 steps") && proofsHtml.includes("3169") && proofsHtml.includes("183 explanation claims"), "docs/proofs.html", "proofs page does not record v0.86 multiplication laws and counts");
+const spec38Now = fs.readFileSync("docs/spec/38-proofs.md", "utf8");
+ok(spec38Now === fs.readFileSync("docs/docs/spec/38-proofs.md", "utf8") && spec38Now.includes("3169") && spec38Now.includes("wide_int_mul_comm") && spec38Now.includes("17 theorems / 118 steps"), "docs/spec/38-proofs.md", "spec 38 or its mirror is missing v0.86 counts or is not byte-identical");
 const enumsHtml84 = fs.readFileSync(path.join(docs, "language-enums.html"), "utf8");
 ok(enumsHtml84.includes("4096 active user calls") && enumsHtml84.includes("Guard reachability is not decided statically.") && enumsHtml84.includes("E0330") && enumsHtml84.includes("E0332"), "docs/language-enums.html", "enums guide does not record v0.83 guards/wildcards or the v0.84 limits");
 

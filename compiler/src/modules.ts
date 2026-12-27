@@ -171,6 +171,9 @@ class ModuleLoader {
 
     const stdlibName = this.stdlibNameForPath(absPath);
     const prefix = isRoot ? "" : stdlibName !== null ? `__std_${stdlibName}__` : `__mod${++this.counter}__`;
+    // v0.86 visibility: remember the source module of every declaration so the
+    // checker can reject cross-module private fields and methods.
+    const moduleName = isRoot ? "" : stdlibName !== null ? `std::${stdlibName}` : basename(absPath, ".vel");
     this.loading.set(absPath, this.stack.length);
     this.stack.push(absPath);
 
@@ -302,10 +305,13 @@ class ModuleLoader {
     const items: Item[] = [];
     for (const item of program.items) {
       if (item.kind === "fn") {
+        item.ownerModule = moduleName;
         if (!item.receiver) item.name.name = ctx.own.get(item.name.name)?.canonical ?? item.name.name;
         this.rewriteFn(item, ctx);
         items.push(item);
       } else if (item.kind === "struct") {
+        item.ownerModule = moduleName;
+        item.originName = item.name.name;
         item.name.name = ctx.own.get(item.name.name)?.canonical ?? item.name.name;
         for (const f of item.fields) f.type = this.rewriteType(f.type, ctx);
         items.push(item);
