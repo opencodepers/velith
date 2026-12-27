@@ -20,8 +20,8 @@ function runProve(args: string[]) {
 test("v0.65 kernel and maths library check", () => {
   assert.ok(proofKernelLines() > 100, "kernel is a real source file");
   const checked = provePaths([join(root, "stdlib/mathproof.vel"), join(root, "demos/mathx.vel")]);
-  assert.equal(checked.theorems.length, 18);
-  assert.equal(checked.totalSteps, 180);
+  assert.equal(checked.theorems.length, 20);
+  assert.equal(checked.totalSteps, 183);
   assert.ok(checked.totalMs > 0);
   const names = checked.theorems.map((t) => t.name);
   for (const n of ["append_nil", "append_assoc", "len_append", "reverse_append", "reverse_reverse", "add_comm", "add_assoc", "len_reverse", "map_len", "map_fusion", "sum_pos_ge_len", "mul_distrib", "sum_to_ge_n"]) {
@@ -32,12 +32,12 @@ test("v0.65 kernel and maths library check", () => {
 test("v0.65 velith prove human, json and quiet modes", () => {
   const human = runProve(["../stdlib/mathproof.vel", "../demos/mathx.vel"]);
   assert.equal(human.status, 0, human.stderr);
-  assert.match(human.stdout, /checked 18 theorem\(s\), 180 step\(s\)/);
+  assert.match(human.stdout, /checked 20 theorem\(s\), 183 step\(s\)/);
   const json = runProve(["--json", "../stdlib/mathproof.vel", "../demos/mathx.vel"]);
   assert.equal(json.status, 0, json.stderr);
   const parsed = JSON.parse(json.stdout);
   assert.equal(parsed.ok, true);
-  assert.equal(parsed.theorems.length, 18);
+  assert.equal(parsed.theorems.length, 20);
   assert.equal(parsed.kernel, "stdlib/proof.vel");
   const quiet = runProve(["--quiet", "../stdlib/mathproof.vel", "../demos/mathx.vel"]);
   assert.equal(quiet.status, 0);
@@ -155,7 +155,7 @@ proof p2 about f {
 test("v0.65 explain checks claims and names drift", () => {
   const good = spawnSync(process.execPath, [cli, "explain", "--check", "../stdlib/mathproof.vel", "../demos/mathx.vel"], { cwd: join(root, "compiler"), encoding: "utf8" });
   assert.equal(good.status, 0, good.stderr);
-  assert.match(good.stdout, /checked .*mathproof\.explain\.txt: 227 claims, 16 theorem\(s\)/);
+  assert.match(good.stdout, /checked .*mathproof\.explain\.txt: 238 claims, 18 theorem\(s\)/);
   assert.match(good.stdout, /checked .*mathx\.explain\.txt: 21 claims, 2 theorem\(s\)/);
 
   const dir = mkdtempSync(join(tmpdir(), "velith-explain-"));

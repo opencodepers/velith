@@ -1,5 +1,14 @@
 # Tasks
 
+## Release v0.85.0 pub visibility, sorted lists and text helpers (2026-12-27)
+
+- [x] Wasm CLI prints `error[E0330]`, `E0331` and `E0332` without `internal error: `; first-line C/Wasm CLI test added.
+- [x] Top-level `pub` parsed, formatted and checked end to end with `E0202`/`E0203`/`E0333`/`E0334`/`E0335`, C and Wasm agreement tests, spec chapters 02/06/16/47 and mirrors.
+- [x] Kernel `sorted` predicate on `List<Nat>`, `sorted_cons` and `sorted_unsorted_pair` counterexample, regenerated explanation (238 claims, 18 theorems), updated proof counts (18/170 mathproof, 20/183 with mathx, 65/483 six files, kernel 3154 lines), honest limits in spec 38/47 and `docs/proofs.html`.
+- [x] `std::text` `repeat`, `trim_start`, `trim_end`, `split_lines` with limits documented and C/Wasm tests; spec chapter 13 updated.
+- [x] `compiler/tests/v085.test.ts` (5 tests, 481 Node total), version 0.85.0, generated data and playground bundle rebuilt, site checks and docs updated, full test suite run twice.
+- [x] Release v0.85.0: PR, merge, delete branch, tag, GitHub release with tar.gz, zip and SHA256SUMS; verify through API.
+
 ## Site patch: OpenHunts Club badge in the footer (2026-12-27)
 
 - [x] Add the official OpenHunts Club badge to every real page footer (45 pages) with the official link, CDN image, alt and title; new tab with `rel="noopener noreferrer"`; no nofollow.
@@ -14,7 +23,6 @@
 - [x] Update `scripts/check_site.mjs` `SITE_RELEASE`, `siteFrontage` guard and comments to 0.84.0; keep the compiler and README guards.
 - [x] Update the old release assertions in `compiler/tests` v031-v081 to 0.84.0.
 - [x] Run `node scripts/check_site.mjs`, `node scripts/check_demos.mjs` and the Node test suite; open PR, merge when green, verify the live page at 1440 and 390 px. No new tag.
-
 ## Release v0.84.0 checked integers, recursion limit and Int induction (2026-12-26)
 
 - [x] Always-checked Int arithmetic on C and Wasm with `E0330` overflow and `E0331` divide/remainder by zero, file/line messages, boundary tests for add/sub/mul/div/rem/negation.

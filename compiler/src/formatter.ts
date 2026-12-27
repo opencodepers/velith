@@ -477,7 +477,7 @@ class Formatter {
   }
 
   private printStruct(st: StructDecl, level: number): void {
-    this.out.push(`${indent(level)}struct ${st.name.name} {`);
+    this.out.push(`${indent(level)}${st.pub ? "pub " : ""}struct ${st.name.name} {`);
     for (const f of st.fields) this.printField(f, level + 1);
     this.flushCommentsBefore(st.closeOffset ?? Infinity, level + 1);
     this.out.push(`${indent(level)}}`);
@@ -489,7 +489,7 @@ class Formatter {
   }
 
   private printEnum(en: EnumDecl, level: number): void {
-    this.out.push(`${indent(level)}enum ${en.name.name} {`);
+    this.out.push(`${indent(level)}${en.pub ? "pub " : ""}enum ${en.name.name} {`);
     for (const v of en.variants) this.printVariant(v, level + 1);
     this.flushCommentsBefore(en.closeOffset ?? Infinity, level + 1);
     this.out.push(`${indent(level)}}`);
@@ -503,10 +503,11 @@ class Formatter {
 
   private printFn(fn: FnDecl, level: number): void {
     if (fn.test) this.out.push(`${indent(level)}#[test]`);
+    const pubPrefix = fn.pub ? "pub " : "";
     const typeParams = fn.typeParams.length === 0 ? "" : `<${fn.typeParams.map((t) => t.name).join(", ")}>`;
     const ret = fn.returnType ? ` -> ${formatType(fn.returnType)}` : "";
     const recv = fn.receiver ? ` (${fn.receiver.name.name}: ${formatType(fn.receiver.type)})` : "";
-    const head = `fn${recv} ${fn.name.name}${typeParams}(`;
+    const head = `${pubPrefix}fn${recv} ${fn.name.name}${typeParams}(`;
     const paramsFlat = fn.params.map((p) => `${p.name.name}: ${formatType(p.type)}`).join(", ");
     const flatHeader = `${head}${paramsFlat})${ret} {`;
     if (indent(level).length + flatHeader.length <= MAX_WIDTH || fn.params.length === 0) {

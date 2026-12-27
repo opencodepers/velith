@@ -4,10 +4,10 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> **Status: early development — v0.84.0, released 26 December 2026.**
+> **Status: early development — v0.85.0, released 27 December 2026.**
 >
 > - One source compiles to native C and WebAssembly, with strings, lists,
->   structs, generic functions, modules, `Result`/`Option`, and managed memory.
+>   structs, generic functions, modules with `pub` visibility, `Result`/`Option`, and managed memory.
 > - Enums can recurse (`enum Tree { Leaf, Node(Int, Tree, Tree) }`), and
 >   `match` must cover every variant; errors give a code, a file and a line.
 > - `Int` arithmetic is always checked on both back ends (E0330 overflow,
@@ -18,8 +18,9 @@ from one codebase.
 > - Tools: `velith fmt`, `lint`, `test`, `prove` and `explain`, a language
 >   server, a package manager, a browser playground and a format-and-run studio.
 > - Known limits: proofs cover Nat, Bool, Int and a Tree model only (no general
->   enum induction, no sorted-list theorem; Int addition commutativity is
->   proved by `int_induction`); `match` guards do not count toward exhaustiveness
+>   enum induction; v0.85 checks `sorted_cons` and the `[2, 1]` counterexample
+>   but no sorting algorithm theorem; Int addition commutativity is proved by
+>   `int_induction`); `match` guards do not count toward exhaustiveness
 >   and guard-dependent reachability is not decided statically; overflow and
 >   stack safety are unproved; phone, screen-reader, hardware-GPU and macOS
 >   checks are not done.
@@ -394,11 +395,15 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.84.0)
+## What works today (v0.85.0)
 
-Current capabilities are listed below. Earlier releases: v0.82.0 added
-recursive enums and compiled Tree proofs; v0.83.0 added `match` wildcards,
-nested patterns and guards. Release-by-release history is in
+Current capabilities are listed below. v0.85.0 adds top-level `pub` visibility
+with named `E0333`/`E0334`/`E0335` private errors, `std::text` `repeat`,
+`trim_start`, `trim_end` and `split_lines`, the `sorted` proof predicate with
+`sorted_cons` and the `[2, 1]` counterexample, and clean `E0330`/`E0331`/`E0332`
+lines from the Wasm CLI. Earlier releases: v0.82.0 added recursive enums and
+compiled Tree proofs; v0.83.0 added `match` wildcards, nested patterns and
+guards. Release-by-release history is in
 [CHANGELOG.md](CHANGELOG.md), newest first, one heading per version.
 
 - Lexer and parser with line and column positions and clear errors.
@@ -1117,6 +1122,7 @@ library, debugger, language server, foreign packages and `pub` visibility. See
 - [Primer site rebuild (spec 40, v0.68.1)](docs/spec/40-primer.md)
 - [Immersive front page — Beyond the Syntax (spec 45, v0.78.2, first shipped in v0.78.1)](docs/spec/45-immersive.md)
 - [Checked integers, recursion limit and Int induction (spec 46, v0.84.0)](docs/spec/46-checked-integers-recursion-and-int-induction.md)
+- [`pub` visibility, sorted lists and text helpers (spec 47, v0.85.0)](docs/spec/47-pub-visibility-sorted-lists-and-text-helpers.md)
 - [HTTP server walkthrough](docs/server.html)
 - [Public-key signatures](docs/signatures.html)
 - [TLS 1.3 handshake layer](docs/tls.html)

@@ -26,7 +26,8 @@ inside quotes.
 - Style: `snake_case` for functions and variables, `PascalCase` for types.
 - Keywords: `fn`, `let`, `var`, `if`, `else`, `while`, `for`, `in`, `return`,
   `break`, `continue`, `true`, `false`, `match`, `struct`, `enum`, `import`,
-  `as`. `pub` is reserved for a planned feature and is not parsed yet.
+  `as`, `pub`. `pub` is a top-level visibility keyword since v0.85 (`pub fn`,
+  `pub struct`, `pub enum`); see chapter 06.
 - Integer literals are decimal digits. `_` may separate digits: `1_000_000`.
   Type: `Int`.
 - Float literals have a decimal point or an exponent: `1.5`, `2.0e3`,
@@ -46,9 +47,10 @@ inside quotes.
 This EBNF describes the v0.1 core. `NEWLINE` and `;` both end a statement.
 
 ```ebnf
-program     = { import_decl } { fn_decl | struct_decl | enum_decl } ;
+program     = { import_decl } { item_decl } ;
 import_decl = "import" IDENT [ "as" IDENT ] ;
-fn_decl     = [ "#" "[" "test" "]" ] "fn" IDENT [ "<" IDENT { "," IDENT } [ "," ] ">" ]
+item_decl   = [ "#" "[" "test" "]" ] [ "pub" ] ( fn_decl | struct_decl | enum_decl ) | proof_decl ;
+fn_decl     = "fn" IDENT [ "<" IDENT { "," IDENT } [ "," ] ">" ]
               "(" [ params ] ")" [ "->" type ] block ;
 struct_decl = "struct" IDENT "{" { IDENT ":" type } "}" ;
 enum_decl   = "enum" IDENT "{" { variant } "}" ;

@@ -4,10 +4,10 @@ window.VELITH_PROOF_DATA = {
   "generatedBy": "scripts/build_proof_data.mjs",
   "command": "node compiler/src/cli.ts prove stdlib/mathproof.vel stdlib/animproof.vel demos/mathx.vel examples/animproof.vel",
   "kernel": "stdlib/proof.vel",
-  "kernelLines": 3126,
+  "kernelLines": 3154,
   "totals": {
-    "theorems": 49,
-    "steps": 394
+    "theorems": 51,
+    "steps": 397
   },
   "animation": {
     "theorems": 31,
@@ -16,8 +16,8 @@ window.VELITH_PROOF_DATA = {
   "files": [
     {
       "file": "stdlib/mathproof.vel",
-      "theorems": 16,
-      "steps": 167
+      "theorems": 18,
+      "steps": 170
     },
     {
       "file": "stdlib/animproof.vel",
@@ -37,115 +37,129 @@ window.VELITH_PROOF_DATA = {
   ],
   "theorems": [
     {
+      "name": "sorted_cons",
+      "about": "sorted",
+      "file": "stdlib/mathproof.vel",
+      "line": 109,
+      "steps": 2
+    },
+    {
+      "name": "sorted_unsorted_pair",
+      "about": "sorted",
+      "file": "stdlib/mathproof.vel",
+      "line": 121,
+      "steps": 1
+    },
+    {
       "name": "append_nil",
       "about": "append",
       "file": "stdlib/mathproof.vel",
-      "line": 92,
+      "line": 127,
       "steps": 5
     },
     {
       "name": "append_cons",
       "about": "append",
       "file": "stdlib/mathproof.vel",
-      "line": 105,
+      "line": 140,
       "steps": 2
     },
     {
       "name": "append_assoc",
       "about": "append",
       "file": "stdlib/mathproof.vel",
-      "line": 115,
+      "line": 150,
       "steps": 9
     },
     {
       "name": "len_append",
       "about": "append",
       "file": "stdlib/mathproof.vel",
-      "line": 138,
+      "line": 173,
       "steps": 8
     },
     {
       "name": "reverse_append",
       "about": "reverse",
       "file": "stdlib/mathproof.vel",
-      "line": 158,
+      "line": 193,
       "steps": 13
     },
     {
       "name": "reverse_reverse",
       "about": "reverse",
       "file": "stdlib/mathproof.vel",
-      "line": 183,
+      "line": 218,
       "steps": 7
     },
     {
       "name": "add_zero_right",
       "about": "add",
       "file": "stdlib/mathproof.vel",
-      "line": 198,
+      "line": 233,
       "steps": 5
     },
     {
       "name": "add_succ_right",
       "about": "add",
       "file": "stdlib/mathproof.vel",
-      "line": 210,
+      "line": 245,
       "steps": 8
     },
     {
       "name": "add_comm",
       "about": "add",
       "file": "stdlib/mathproof.vel",
-      "line": 229,
+      "line": 264,
       "steps": 13
     },
     {
       "name": "add_assoc",
       "about": "add",
       "file": "stdlib/mathproof.vel",
-      "line": 253,
+      "line": 288,
       "steps": 9
     },
     {
       "name": "len_reverse",
       "about": "reverse",
       "file": "stdlib/mathproof.vel",
-      "line": 275,
+      "line": 310,
       "steps": 11
     },
     {
       "name": "map_len",
       "about": "map_inc",
       "file": "stdlib/mathproof.vel",
-      "line": 294,
+      "line": 329,
       "steps": 5
     },
     {
       "name": "map_fusion",
       "about": "map_inc",
       "file": "stdlib/mathproof.vel",
-      "line": 307,
+      "line": 342,
       "steps": 5
     },
     {
       "name": "exists_add_one",
       "about": "add",
       "file": "stdlib/mathproof.vel",
-      "line": 320,
+      "line": 355,
       "steps": 3
     },
     {
       "name": "sum_pos_ge_len",
       "about": "sum_pos",
       "file": "stdlib/mathproof.vel",
-      "line": 329,
+      "line": 364,
       "steps": 29
     },
     {
       "name": "mul_distrib",
       "about": "mul",
       "file": "stdlib/mathproof.vel",
-      "line": 369,
+      "line": 404,
       "steps": 35
     },
     {

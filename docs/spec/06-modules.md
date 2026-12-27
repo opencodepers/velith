@@ -25,8 +25,8 @@ and HMAC-SHA512 in `std::crypto` (D-0062). v0.39 adds pure Velith `std::x509`
 RFC 6125 hostname/IP matching, validity, chain verification and PEM/DER trust
 stores) with SHA-384 in `std::crypto` and RSA PKCS#1 SHA-384/512 in `std::sig`
 (D-0063), and a scroll-box table guard in `scripts/check_site.mjs`.
-Selective imports, `pub` visibility, interface files and the registry are
-still planned.
+Selective imports, interface files and the registry are still planned.
+v0.85 adds `pub` visibility with explicit module exports (D-0190).
 
 ## Files and modules
 
@@ -82,8 +82,10 @@ Rules:
   `List<m::Point>`.
 - `import name as alias` changes the name used in that file. An alias must be
   unique in one file and must not be a built-in type name.
-- All top-level functions, structs and enums are exported. There is no `pub`
-  keyword yet; `pub` is still reserved.
+- Visibility (v0.85): `pub fn`, `pub struct` and `pub enum` export an item.
+  In a module that declares at least one `pub` item, every item without
+  `pub` is private to that module. A module with no `pub` item keeps the
+  v0.6 all-exported rule for compatibility. See Visibility below.
 - Imports must come before `fn`, `struct` and `enum` declarations.
 - Import cycles between modules are E0406, with the cycle path in the error.
   A missing module file or an item that the module does not export is also
@@ -92,9 +94,8 @@ Rules:
   Imported items get an internal prefix; the root file's names stay as
   written. An imported module may have its own `fn main`; it is not the entry
   point. Only the root file needs `main`.
-- Selective imports (`import m::{a, b}`), `import path::*` and `pub`
-  visibility are still planned. Registry packages are planned; local path
-  dependencies work in v0.13.
+- Selective imports (`import m::{a, b}`) and `import path::*` are still
+  planned. Registry packages are planned; local path dependencies work in v0.13.
 
 ## Built-in `web` module (implemented, v0.7)
 
@@ -105,15 +106,34 @@ functions and the `Node` type are described in
 accepts `import web`, resolves `import name` to project files first and then
 to the bundled `tensor` and `nn` standard library (v0.10).
 
-## Visibility (planned, phase 2)
+## Visibility (implemented, v0.85)
 
-- Items are private to their module by default.
-- `pub fn`, `pub struct`, `pub enum`, `pub const` make an item visible to
-  other modules.
-- `pub(pkg) fn` makes an item visible inside the package only.
-- A private field of a struct is visible only inside the module that defines
-  the struct.
-- The compiler warns about unused imports and unused private items.
+- `pub fn`, `pub struct` and `pub enum` make an item visible to other
+  modules. `pub` is a top-level declaration keyword only; `pub` inside a
+  block is E0203 and `pub proof` is E0203.
+- A module with at least one `pub` item uses **explicit exports**: every
+  top-level item without `pub` is private to that module. A module with no
+  `pub` item keeps the old v0.6 rule (all top-level functions, structs and
+  enums are exported). This keeps every v0.6-v0.84 module source valid.
+- Private items still work inside their own module, including calls from
+  exported functions. Importing a module and using a private item from
+  another file is a named error at the use site:
+
+  | Private item used from another module | Code | Message shape |
+  | --- | --- | --- |
+  | function (call or function value) | `E0333` | `error[E0333]: function \`m::f\` is private in module \`m\`` |
+  | struct (literal or type annotation) | `E0334` | `error[E0334]: struct \`m::S\` is private in module \`m\`` |
+  | enum (value, pattern or type annotation) | `E0335` | `error[E0335]: enum \`m::E\` is private in module \`m\`` |
+
+  The check runs in the module loader before type checking, so the native C
+  and Wasm back ends report the same code, message, file and line.
+- `pub(pkg) fn` is refused with E0202 (`pub(pkg)` visibility is not supported
+  yet). Package-scoped visibility and `pub const` do not exist.
+- Struct fields stay visible when the struct is visible: private fields are
+  not implemented. Methods stay exported with their receiver type; `pub`
+  before a method is accepted but does not restrict or widen method calls.
+- Missing module exports and cycles stay E0406. Lint warnings for unused
+  private items are not added.
 
 ## Names (planned, phase 2)
 
@@ -188,7 +208,7 @@ arrive, and stays available without an import for small programs.
 | Struct methods exported with their module, imported structs as receivers | Implemented (v0.11, D-0034) |
 | Built-in `web` module (Wasm DOM API) | Implemented (v0.7, D-0027) |
 | Cycles and missing modules | Implemented (E0406) |
-| `pub` visibility | Planned (phase 2) |
+| `pub` visibility | Implemented (v0.85, explicit exports; legacy all-exported when no `pub`; E0333/E0334/E0335) |
 | Local path dependencies and manifest projects | Implemented (v0.13, D-0036) |
 | Selective imports and registry packages | Planned (phase 2) |
 | Standard library modules `std::io`, `std::json`, `std::text`, `std::format`, `std::math`, `std::time`, `std::net`, `std::http` | Implemented (v0.13/v0.22/v0.32/v0.33/v0.34, D-0036, D-0056, D-0057, D-0058) |

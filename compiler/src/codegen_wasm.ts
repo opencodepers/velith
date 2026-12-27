@@ -7099,7 +7099,7 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
       c.lget(1);
       c.i32(-8);
       c.op(0x6a);
-      c.i32(typeKindMap.get(t)!);
+      c.i32(kindOfType(t));
       c.store32(0);
       st.fields.forEach((f, k) => {
         emitCloneField(c, mod, f.type, 0, 1, k * SLOT, cloneIndex, helperIndices.retain);
@@ -7114,7 +7114,7 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
       c.lget(1);
       c.i32(-8);
       c.op(0x6a);
-      c.i32(typeKindMap.get(t)!);
+      c.i32(kindOfType(t));
       c.store32(0);
       c.lget(1);
       c.lget(0);

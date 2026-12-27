@@ -184,7 +184,7 @@ test("v0.82.0 committed WebM and MP4 clips carry real Opus audio and the pure No
 test("v0.82.0 harness and check_site guard MP4 audio, phone width and honest limits", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.84.0"',
+    'version: "0.85.0"',
     "async function sitePhoneTest(browser, base)",
     "report.phoneWidth = await sitePhoneTest(browser, base)",
     'report.phoneWidth.status === "PASS"',
@@ -206,7 +206,7 @@ test("v0.82.0 harness and check_site guard MP4 audio, phone width and honest lim
   const site = read("scripts/check_site.mjs");
   for (const needle of [
     'const SITE_RELEASE = "0.84.0";',
-    'compiler version must be 0.84.0',
+    'compiler version must be 0.85.0',
     '"st-format", "st-audio"',
     "studio format and sound selectors are missing or do not default to WebM with sound on",
     "studio page does not load studio-sound.js for the scene soundtrack",
@@ -261,19 +261,18 @@ test("v0.82.0 spec, decisions, docs, built data and version are wired", () => {
   const changelog = read("CHANGELOG.md");
   assert.ok(changelog.includes("## [0.80.0] - 2026-12-25") && changelog.includes("sitePhoneTest") && changelog.includes("1,196,600") && changelog.includes("Opus soundtrack") && changelog.includes("211 checks"), "CHANGELOG records v0.82.0");
   const readme = read("README.md");
-  assert.ok(readme.includes("## What works today (v0.84.0)") && changelog.includes("Studio with sound and MP4") && changelog.includes("sitePhoneTest"), "README and CHANGELOG record v0.84.0 and the v0.80 history");
+  assert.ok(readme.includes("## What works today (v0.85.0)") && changelog.includes("Studio with sound and MP4") && changelog.includes("sitePhoneTest"), "README and CHANGELOG record v0.85.0 and the v0.80 history");
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)") && read("PROGRESS.md").includes('v0.80.0 is "studio with sound and MP4"'), "PROGRESS records v0.82.0");
   assert.ok(read("TASKS.md").includes("## Release v0.80.0 Studio with sound and MP4 (2026-12-25)"), "TASKS records v0.82.0");
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.84.0"') && built.includes('"entryCount": 34'), "built data is 0.84.0 with 34 entries");
+  assert.ok(built.includes('"version": "0.85.0"') && built.includes('"entryCount": 34'), "built data is 0.85.0 with 34 entries");
   assert.ok(built.includes("113,341") || built.includes("113341"), "built data lists the rebuilt orbit wasm size");
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.84.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.84.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.84.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.84.0") && read("scripts/install.ps1").includes("0.84.0"));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.85.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.85.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.85.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.85.0") && read("scripts/install.ps1").includes("0.85.0"));
   for (const page of ["docs/index.html", "docs/studio.html", "docs/studio-gallery.html", "docs/start.html"])
     assert.ok(read(page).includes("0.84.0"), page + " is at 0.84.0");
-  assert.equal(gallery().version, "0.84.0");
-  assert.ok(read("docs/studio-gallery.html").includes("Download MP4") && read("docs/studio-gallery.html").includes("not H.264 or AAC"), "gallery page shows MP4 downloads and honest codec limits");
+  assert.equal(gallery().version, "0.85.0");  assert.ok(read("docs/studio-gallery.html").includes("Download MP4") && read("docs/studio-gallery.html").includes("not H.264 or AAC"), "gallery page shows MP4 downloads and honest codec limits");
   assert.ok(read("docs/studio.html").includes("studio-sound.js") && read("docs/studio.html").includes("st-format"), "studio page embeds the new recorder controls");
 });

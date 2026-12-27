@@ -87,6 +87,15 @@ earlier parts, and `to_string()` joins the parts once with `join(parts, "")`.
 It works on C and Wasm. The JSON parser/serializer, `tensor::shape_text` and the
 wordfreq, train and Sheets engine demos use it for loop-built strings.
 
+v0.85 adds four pure Velith text helpers (C and Wasm, ASCII byte semantics):
+
+| Function | Signature | Result and limits |
+| --- | --- | --- |
+| `text::repeat` | `(String, Int) -> String` | Repeats the string `count` times; `count <= 0` gives `""`. No output-size cap, and it repeats bytes rather than Unicode code points. |
+| `text::trim_start` | `(String) -> String` | Removes leading ASCII space, tab, LF and CR. Does not strip other Unicode spaces and leaves trailing bytes alone. |
+| `text::trim_end` | `(String) -> String` | Removes trailing ASCII space, tab, LF and CR. Does not strip other Unicode spaces and leaves leading bytes alone. |
+| `text::split_lines` | `(String) -> List<String>` | Splits on LF; removes one CR just before LF. Empty input gives `[]`; a trailing LF adds no final empty line. A bare CR is not a line break and Unicode line separators are not recognized. |
+
 ### Number formatting (`std::format`, v0.32)
 
 `stdlib/format.vel` is pure Velith over the 15-digit decimal text from

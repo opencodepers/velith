@@ -137,12 +137,29 @@ shape on native C and Wasm:
 | `E0331` | `error[E0331]: integer division by zero at FILE:LINE` or `error[E0331]: integer remainder by zero at FILE:LINE` | `Int` `/` or `%` with zero divisor |
 | `E0332` | `error[E0332]: recursion limit exceeded: maximum call depth is 4096 frames at FILE:LINE` | a 4097th active user call (including `main`); `FILE:LINE` is the callee declaration line |
 
-On C the helper prints to standard error and exits 1. On Wasm the generated
+On C the helper prints to standard error and exits 1. Since v0.85 the Wasm CLI
+prints the same first line with no `internal error: ` prefix and also exits 1;
+`compiler/tests/v085.test.ts` compares the first line of both CLIs. On Wasm the generated
 code calls imported `env.arith_fail(kind, line, file)` or
 `env.recursion_fail(line, file)` and traps; the Node driver and browser
 loader turn that into a thrown error with the same message text. There is no
 wrapping arithmetic and no fast-wrap mode (chapter 46). `Float` division by
 zero remains IEEE 754 infinity/NaN.
+
+## Module visibility errors (v0.85)
+
+A module that declares at least one `pub` item uses explicit exports. Using a
+private item from another module fails before either back end runs, so C and
+Wasm report the same diagnostic:
+
+| Code | Message shape | Trigger |
+| --- | --- | --- |
+| `E0333` | `error[E0333]: function \`m::f\` is private in module \`m\`` | private function called or used as a value from another module |
+| `E0334` | `error[E0334]: struct \`m::S\` is private in module \`m\`` | private struct used in a literal or type annotation from another module |
+| `E0335` | `error[E0335]: enum \`m::E\` is private in module \`m\`` | private enum used in a value, pattern or type annotation from another module |
+
+`pub(pkg) fn` is `E0202` (`pub(pkg)` visibility is not supported yet);
+`pub` inside a block or on a proof is `E0203`. The rules are in chapter 06.
 
 ## Fallible standard library calls
 

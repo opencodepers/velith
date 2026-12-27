@@ -36,6 +36,8 @@ export interface ImportDecl extends Node {
 export interface StructDecl extends Node {
   kind: "struct";
   name: Ident;
+  /** True when declared with `pub` (v0.85). */
+  pub?: boolean;
   fields: FieldDecl[];
   closeOffset?: number;
 }
@@ -48,6 +50,8 @@ export interface FieldDecl extends Node {
 export interface EnumDecl extends Node {
   kind: "enum";
   name: Ident;
+  /** True when declared with `pub` (v0.85). */
+  pub?: boolean;
   variants: VariantDecl[];
   closeOffset?: number;
 }
@@ -60,6 +64,8 @@ export interface VariantDecl extends Node {
 export interface FnDecl extends Node {
   kind: "fn";
   name: Ident;
+  /** True when declared with `pub` (v0.85). */
+  pub?: boolean;
   /** Receiver of a struct method: `fn (p: Point) len() ...`. */
   receiver?: Param | null;
   typeParams: Ident[];
