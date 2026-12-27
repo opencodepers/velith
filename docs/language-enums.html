@@ -40,7 +40,7 @@
 
   <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap" data-vc="breadcrumb"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Enums and match.</li></ol></nav>
-    <p class="kicker Text text-small color-fg-muted">Guide / Language · <span data-velith-version>v0.83.0</span></p>
+    <p class="kicker Text text-small color-fg-muted">Guide / Language · <span data-velith-version>v0.84.0</span></p>
     <h1 class="display">Enums that nest, <em>matches that close.</em></h1>
     <p class="lead">Velith v0.82 adds recursive enums, direct and mutual, and v0.83 adds <code>_</code> wildcards at any depth, nested payload patterns and <code>if</code> guards on both the C and WebAssembly back ends. A <code>match</code> must cover every value with unguarded arms: the compiler checks missing nested cases, the wrong enum, the binding count, duplicate bindings and the type of every guard and arm.</p>
     <p class="built">Built in Velith. <a href="playground.html?preset=treefold&amp;run=1">Run treefold.vel in the playground</a> · <a href="learn.html">Learn Velith</a> · <a href="language-v019.html">Language v0.19</a> · <a href="index.html">back to demos</a> · <a href="https://github.com/opencodepers/velith">GitHub</a></p>
@@ -160,7 +160,7 @@ fn main() {
 
       <section class="tool-card Box" aria-labelledby="en4-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en4-title" data-vc="badge" data-variant="neutral">04 / What the completeness check catches</span><span class="meta Text text-small color-fg-muted">E0322 · E0301</span></div>
-        <p><code>match</code> is checked for completeness over its unguarded arms. Each pattern must use the enum of the matched value, each pattern must bind the right number of payload values, and every arm must return one type. The messages and help lines below come from <code>velith check</code> in v0.83.0.</p>
+        <p><code>match</code> is checked for completeness over its unguarded arms. Each pattern must use the enum of the matched value, each pattern must bind the right number of payload values, and every arm must return one type. The messages and help lines below come from <code>velith check</code> in v0.84.0.</p>
         <p><strong>Missing arm (E0322).</strong> A <code>match</code> on <code>Tree</code> that names only <code>Tree::Leaf</code> fails:</p>
         <pre class="code-block" aria-label="Missing arm error"><code>error[E0322]: `match` does not cover `Tree::Node`
  --&gt; missing.vel:4:5
@@ -310,7 +310,7 @@ leaf</code></pre>
 
       <section class="tool-card Box" aria-labelledby="en8-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en8-title" data-vc="badge" data-variant="neutral">08 / What the pattern checker catches</span><span class="meta Text text-small color-fg-muted">E0322 · E0315 · E0301</span></div>
-        <p>These messages come from <code>velith check</code> in v0.83.0. Exhaustiveness covers all unguarded arms. A guarded arm never counts toward completeness on its own.</p>
+        <p>These messages come from <code>velith check</code> in v0.84.0. Exhaustiveness covers all unguarded arms. A guarded arm never counts toward completeness on its own.</p>
         <p><strong>Missing nested case (E0322).</strong> Covering only <code>Tree::Node(n, Tree::Leaf, _)</code> leaves every node with a non-leaf left child uncovered. The witness names the missing shape:</p>
         <pre class="code-block" aria-label="Missing nested case error"><code>error[E0322]: `match` does not cover `Tree::Node(_, Tree::Node(_, _, _), _)`
  --&gt; missing.vel:3:12
@@ -359,7 +359,7 @@ leaf</code></pre>
 
     <p class="app-hint">Outputs on this page come from the v0.84.0 compiler runs of <code>examples/treefold.vel</code> and the examples in this guide on native C and WebAssembly. Each Run button compiles the source shown with the same browser compiler bundle and Wasm loader as the playground, then prints the real output and status in labelled polite regions. Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md">spec 02</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md">03</a>.</p>
 
-    <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="index.html">Demos</a> · <a href="learn.html">Learn</a> · <a href="language-v019.html">Language v0.19</a> · <a href="playground.html?preset=treefold&amp;run=1">Playground</a> · <a href="design-system.html#keyboard-map">Keyboard map</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+    <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="index.html">Demos</a> · <a href="learn.html">Learn</a> · <a href="language-v019.html">Language v0.19</a> · <a href="playground.html?preset=treefold&amp;run=1">Playground</a> · <a href="design-system.html#keyboard-map">Keyboard map</a> · <a href="https://github.com/opencodepers/velith">Source</a></span><span class="foot-ext"><a href="https://openhunts.com" target="_blank" rel="noopener noreferrer" title="OpenHunts Club"><img alt="OpenHunts Club Member" height="105" src="https://cdn.openhunts.com/badges/club.webp" width="486"></a></span></footer>
   </main>
   <script src="playground-compiler.js"></script>
   <script src="velith.js"></script>

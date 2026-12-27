@@ -21,7 +21,7 @@ function ffmpegPath(): string {
     const r = spawnSync(candidate, ["-version"], { stdio: "ignore" });
     if (r.status === 0) return candidate;
   }
-  throw new Error("ffmpeg is required for the v0.83.0 seam test");
+  throw new Error("ffmpeg is required for the v0.84.0 seam test");
 }
 
 test("v0.82.0 rain clip is re-recorded with the current source and the clip check fails above the 2% seam limit", () => {
@@ -296,6 +296,6 @@ test("v0.82.0 spec, decisions, docs, built data and version are wired", () => {
   assert.ok(read("scripts/install.sh").includes("0.85.0") && read("scripts/install.ps1").includes("0.85.0"));
   assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.85.0"));
   for (const page of ["docs/studio.html", "docs/start.html", "docs/studio-gallery.html"])
-    assert.ok(read(page).includes("0.83.0"), page + " is at 0.83.0");
-  assert.ok(gallery().version === "0.85.0" && gallery().entryCount === 4, "studio gallery renders generated 0.83.0 data with four scenes");
+    assert.ok(read(page).includes("0.84.0"), page + " is at 0.84.0");
+  assert.ok(gallery().version === "0.85.0" && gallery().entryCount === 4, "studio gallery renders generated 0.85.0 data with four scenes");
 });

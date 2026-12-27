@@ -230,6 +230,10 @@ main{padding:46px clamp(var(--v-space-5),4.2vw,60px) 80px; min-width:0}
 
 .foot{margin-top:var(--base-size-24); padding-top:var(--base-size-16); border-top:1px solid var(--borderColor-default); display:flex; justify-content:space-between; gap:var(--base-size-12); flex-wrap:wrap; font:400 11px/1.6 var(--fontStack-monospace); color:var(--fgColor-disabled)}
 .foot a{color:var(--fgColor-muted)}
+.foot-ext{display:block; line-height:0}
+.foot .foot-ext{flex:1 0 100%}
+.foot-ext a{display:inline-block; line-height:0; border-radius:var(--v-radius-sm)}
+.foot-ext img{display:block; width:195px; height:auto; border:0}
 
 .toast{
   position:fixed; left:50%; bottom:26px; transform:translate(-50%, 16px);

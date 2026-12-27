@@ -272,6 +272,8 @@
     }
     .lr-hint b { color: var(--fgColor-muted); font-weight: 500; }
     .lr-foot .btn[disabled] { opacity: .35; }
+    .lr-foot .foot-ext { grid-column: 1 / -1; justify-self: start; line-height: 0; }
+    .lr-foot .foot-ext img { width: 195px; height: auto; display: block; border: 0; }
     @media (max-width: 1320px) {
       .lr-workspace { grid-template-columns: 1fr; grid-template-rows: none; }
       .lr-code-card { max-height: none; }
@@ -380,6 +382,7 @@
           <button id="lr-prev" class="btn ghost Button Button--secondary" type="button" data-vc="button" data-variant="secondary">← Back</button>
           <span class="lr-hint">Step <b id="lr-stepnum">1</b> of 13 · next and back stay on this screen</span>
           <button id="lr-next" class="btn accent Button Button--primary" type="button" data-vc="button" data-variant="primary">Next →</button>
+          <span class="foot-ext"><a href="https://openhunts.com" target="_blank" rel="noopener noreferrer" title="OpenHunts Club"><img alt="OpenHunts Club Member" height="105" src="https://cdn.openhunts.com/badges/club.webp" width="486"></a></span>
         </footer>
       </section>
     </main>

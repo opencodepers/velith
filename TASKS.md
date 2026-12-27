@@ -9,6 +9,20 @@
 - [x] `compiler/tests/v085.test.ts` (5 tests, 481 Node total), version 0.85.0, generated data and playground bundle rebuilt, site checks and docs updated, full test suite run twice.
 - [x] Release v0.85.0: PR, merge, delete branch, tag, GitHub release with tar.gz, zip and SHA256SUMS; verify through API.
 
+## Site patch: OpenHunts Club badge in the footer (2026-12-27)
+
+- [x] Add the official OpenHunts Club badge to every real page footer (45 pages) with the official link, CDN image, alt and title; new tab with `rel="noopener noreferrer"`; no nofollow.
+- [x] Add the same badge to the runtime footer in `demos/made.vel`, rebuild `docs/demos/made.wasm` and `docs/demos/made.vel`, and refresh `docs/built-data.js`.
+- [x] Fix the shown size at 195x42 in `docs/style.css`, `docs/home.css` and the learn, start and sheets page styles without moving footer links.
+- [x] Add `scripts/check_site.mjs` guards for the footer link, target, image, alt, attributes, CSS and missing badge failure.
+- [x] Run `node scripts/check_site.mjs` and `node scripts/check_demos.mjs`; open PR, merge when green, verify the live footer at 1440 and 390 px with screenshots.
+
+## Site patch: v0.84.0 frontage update (2026-12-26)
+
+- [x] Move `docs/site-version.js` (`VERSION` and `SITE_RELEASE`), the 56 static `data-velith-version` labels on 33 pages and the listed current-release prose strings to v0.84.0; keep historical v0.82/v0.83 sentences.
+- [x] Update `scripts/check_site.mjs` `SITE_RELEASE`, `siteFrontage` guard and comments to 0.84.0; keep the compiler and README guards.
+- [x] Update the old release assertions in `compiler/tests` v031-v081 to 0.84.0.
+- [x] Run `node scripts/check_site.mjs`, `node scripts/check_demos.mjs` and the Node test suite; open PR, merge when green, verify the live page at 1440 and 390 px. No new tag.
 ## Release v0.84.0 checked integers, recursion limit and Int induction (2026-12-26)
 
 - [x] Always-checked Int arithmetic on C and Wasm with `E0330` overflow and `E0331` divide/remainder by zero, file/line messages, boundary tests for add/sub/mul/div/rem/negation.

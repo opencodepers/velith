@@ -220,7 +220,7 @@ const VENDOR_FILES = [
   "LICENSE.primer-primitives", "LICENSE.primer-css", "LICENSE.primer-view-components", "octicons/LICENSE", "README.md",
 ];
 const VENDOR_VERSIONS = { primitives: "11.10.1", css: "22.3.5", viewComponents: "0.54.0", octicons: "19.44.0" };
-const SITE_RELEASE = "0.83.0";
+const SITE_RELEASE = "0.84.0";
 const HOME_PALETTE = ["#08090B", "#17191E", "#292D34", "#B9BEC8", "#F1F3F7", "#FF5C9A"];
 const ALLOWED_SITE_HEX = new Set([
   ...HOME_PALETTE, "#E9E6DE",
@@ -1080,7 +1080,7 @@ const siteFrontage = siteReleaseMatch ? siteReleaseMatch[1] : "";
 const gallerySrc = fs.readFileSync(path.join(docs, "studio-gallery-data.js"), "utf8");
 const galleryVersion = (/["']?version["']?\s*:\s*"([^"]+)"/.exec(gallerySrc) || [])[1];
 ok(siteVersion === SITE_RELEASE, "docs/site-version.js", "version source disagrees with SITE_RELEASE");
-ok(siteFrontage === "0.83.0", "docs/site-version.js", "current site release label must read 0.83.0");
+ok(siteFrontage === "0.84.0", "docs/site-version.js", "current site release label must read 0.84.0");
 ok(/window\.VELITH_SITE_VERSION\s*=/.test(versionSrc), "docs/site-version.js", "version source does not expose VELITH_SITE_VERSION");
 ok(builtData && builtData.version === packageVersion && galleryVersion === packageVersion, "docs/site-version.js", "generated data versions disagree with the compiler package version");
 const homePageHtml = fs.readFileSync(path.join(docs, "index.html"), "utf8");
@@ -1104,6 +1104,38 @@ ok(!!footerBadgeLink && /target="_blank"/.test(footerBadgeLink[0]) && /rel="noop
 ok(footerBadge.includes('<img src="https://tools.launchllama.co/featured-badge.png?v=2" alt="Launch Llama Tools" width="200" height="52">'), "docs/index.html", "Launch Llama badge image is missing, lacks alt text or does not declare the fixed 200x52 size");
 ok(footerBadge.includes('href="https://launchmcp.co/?utm_source=badge&utm_medium=referral"') && footerBadge.includes(">Launch MCP</a>"), "docs/index.html", "Launch Llama badge Launch MCP caption link is missing");
 ok(homeCss.includes(".foot-brand .foot-badge{display:flex") && homeCss.includes(".foot-brand .foot-badge img{display:block;width:200px;height:52px;border:0}") && !/\.foot-badge[^}]*filter\s*:/.test(homeCss), "docs/home.css", "Launch Llama badge CSS is missing, does not fix the image at 200x52 or recolours the image");
+// OpenHunts launch badge: one official badge in every real page footer (stubs redirect; made.html builds its footer in Wasm).
+let openhuntsPages = 0;
+const openhuntsBad = [];
+const openhuntsExpected = files.filter((n) => !STUB_NAMES.has(n));
+for (const name of openhuntsExpected) {
+  if (name === "made.html") {
+    const made = fs.readFileSync(path.join(docs, "demos", "made.vel"), "utf8");
+    const good =
+      ["https://openhunts.com", "https://cdn.openhunts.com/badges/club.webp", "OpenHunts Club Member", "OpenHunts Club", "noopener noreferrer", "_blank", 'el("img"', 'el("a"'].every((s) => made.includes(s)) &&
+      !/nofollow/i.test(made);
+    if (good) openhuntsPages++;
+    else openhuntsBad.push(name);
+    continue;
+  }
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  const foot = (/<footer\b[^>]*>[\s\S]*?<\/footer>/i.exec(html) || [""])[0];
+  const links = [...foot.matchAll(/<a\b[^>]*href="https:\/\/openhunts\.com"[^>]*>[\s\S]*?<\/a>/gi)];
+  const allLinks = (html.match(/href="https:\/\/openhunts\.com"/g) || []).length;
+  const link = links[0] ? links[0][0] : "";
+  const img = (/<img\b[^>]*src="https:\/\/cdn\.openhunts\.com\/badges\/club\.webp"[^>]*>/i.exec(link) || [""])[0];
+  const good =
+    links.length === 1 && allLinks === 1 &&
+    /target="_blank"/.test(link) && /rel="noopener noreferrer"/.test(link) && !/nofollow/i.test(link) &&
+    /title="OpenHunts Club"/.test(link) &&
+    /alt="OpenHunts Club Member"/.test(img) && /width="486"/.test(img) && /height="105"/.test(img);
+  if (good) openhuntsPages++;
+  else openhuntsBad.push(name);
+}
+ok(openhuntsBad.length === 0, "scripts/check_site.mjs", "page footer is missing the official OpenHunts badge (link https://openhunts.com in a new tab with rel noopener noreferrer, official CDN image, alt text and 486x105 size): " + openhuntsBad.join(", "));
+ok(openhuntsPages === openhuntsExpected.length && openhuntsPages >= 46, "scripts/check_site.mjs", `OpenHunts badge found on ${openhuntsPages} of ${openhuntsExpected.length} real page footers`);
+ok(activeCss.includes(".foot-ext img{display:block; width:195px; height:auto; border:0}") && activeCss.includes(".foot .foot-ext{flex:1 0 100%}") && !/\.foot-ext[^}]*filter\s*:/.test(activeCss), "docs/style.css", "inner-page OpenHunts badge CSS is missing, does not fix the 195px width or recolours the image");
+ok(homeCss.includes(".foot-brand .foot-ext{display:block;margin-top:var(--v-space-4);line-height:0}") && homeCss.includes(".foot-brand .foot-ext img{display:block;width:195px;height:auto;border:0}") && !/\.foot-ext[^}]*filter\s*:/.test(homeCss), "docs/home.css", "home OpenHunts badge CSS is missing, does not fix the 195px width or recolours the image");
 let versionLabelCount = 0;
 for (const name of files) {
   const html = fs.readFileSync(path.join(docs, name), "utf8");
@@ -1772,10 +1804,9 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// Site frontage is v0.83.0; compiler and docs release is v0.85.0.
-ok(SITE_RELEASE === "0.83.0", "scripts/check_site.mjs", "site release constant is not 0.83.0");
-ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.85.0", "compiler/package.json", "compiler version must be 0.85.0 for this release");
-for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
+// Site frontage is v0.84.0; compiler and docs release is v0.85.0.
+ok(SITE_RELEASE === "0.84.0", "scripts/check_site.mjs", "site release constant is not 0.84.0");
+ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.85.0", "compiler/package.json", "compiler version must be 0.85.0 for this release");for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
   ok(text.includes("v0.78.1") || text.includes("0.78.1"), rel, "release notes, spec or docs do not mention site release 0.78.1");
   ok(text.includes("v0.78.2") || text.includes("0.78.2"), rel, "release notes, spec or docs do not mention site release 0.78.2");
