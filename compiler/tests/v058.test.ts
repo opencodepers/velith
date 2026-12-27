@@ -118,7 +118,7 @@ test("v0.58 server-enforced chat-log budget, retention, shared needed rule and d
   // Docs: version, deploy flags, health fields, timer/cron safety net and honesty.
   for (const file of ["docs/chat.html", "docs/deploy.html", "docs/auth.html", "docs/ws.html"]) {
     const html = read(file);
-    assert.ok(html.includes("0.83.0"), `${file} is v0.83.0`);
+    assert.ok(html.includes("0.84.0"), `${file} is v0.84.0`);
     assert.ok(html.toLowerCase().includes("budget"), `${file} mentions the budget`);
   }
   const chatHtml = read("docs/chat.html");
@@ -216,7 +216,7 @@ test("v0.58 server-enforced chat-log budget, retention, shared needed rule and d
   }
   for (const file of ["CHANGELOG.md", "PROGRESS.md", "TASKS.md"]) {
     const doc = read(file);
-    assert.ok(doc.includes("0.83.0"), `${file} is v0.83.0`);
+    assert.ok(doc.includes("0.84.0"), `${file} is v0.84.0`);
     for (const needle of ["--log-max-total-bytes", "chat-log.gc.lock", "chatlog.vel", "13,884"]) {
       assert.ok(doc.includes(needle), `${file} states ${needle}`);
     }

@@ -125,10 +125,10 @@ test("v0.51 shared tokens, mail queue, audit log, sessions, admin 2FA reset and 
     "local and editable by whoever has the file",
     "not tamper-evident",
     "122 checks",
-    "v0.83.0",
+    "v0.84.0",
     "stack-mobile",
     'data-label="Area"',
-    'data-label="Protected now (v0.83.0)"',
+    'data-label="Protected now (v0.84.0)"',
     'data-label="Still not"',
   ]) {
     assert.ok(ops.includes(needle), `docs/ops.html contains ${needle}`);
@@ -142,11 +142,11 @@ test("v0.51 shared tokens, mail queue, audit log, sessions, admin 2FA reset and 
     assert.ok(tdCount > 0 && tdCount === labelCount, `ops table labels every body cell (${labelCount}/${tdCount})`);
   }
   const authPage = read("docs/auth.html");
-  for (const needle of ["/admin/audit", "/admin/2fa-reset", "/account/sessions", "tokens.json", "ops.html", "not tamper-evident", "v0.83.0"]) {
+  for (const needle of ["/admin/audit", "/admin/2fa-reset", "/account/sessions", "tokens.json", "ops.html", "not tamper-evident", "v0.84.0"]) {
     assert.ok(authPage.includes(needle), `docs/auth.html contains ${needle}`);
   }
   const emailPage = read("docs/email.html");
-  for (const needle of ["mailq.json", "tokens.json", "/admin/2fa-reset", "/account/sessions", "ops.html", "not tamper-evident", "v0.83.0"]) {
+  for (const needle of ["mailq.json", "tokens.json", "/admin/2fa-reset", "/account/sessions", "ops.html", "not tamper-evident", "v0.84.0"]) {
     assert.ok(emailPage.includes(needle), `docs/email.html contains ${needle}`);
   }
 
@@ -210,5 +210,5 @@ test("v0.51 shared tokens, mail queue, audit log, sessions, admin 2FA reset and 
     assert.ok(read("DECISIONS.md").includes(`## ${d}:`), `DECISIONS records ${d}`);
   }
   assert.ok(read("docs/built-data.js").includes("0.84.0"), "built-data version is 0.84.0");
-  assert.ok(read("docs/start.html").includes("v0.83.0"), "start page is v0.83.0");
+  assert.ok(read("docs/start.html").includes("v0.84.0"), "start page is v0.84.0");
 });

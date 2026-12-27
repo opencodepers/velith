@@ -241,6 +241,6 @@ test("v0.82.0 spec, decisions, docs, built data and version are wired", () => {
   assert.ok(read("scripts/install.sh").includes("0.84.0") && read("scripts/install.ps1").includes("0.84.0"));
   assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.84.0"));
   for (const page of ["docs/studio.html", "docs/start.html"])
-    assert.ok(read(page).includes("0.83.0"), page + " is at 0.83.0");
+    assert.ok(read(page).includes("0.84.0"), page + " is at 0.84.0");
   assert.ok(gallery().version === "0.84.0" && read("docs/studio-gallery.html").includes("studio-gallery-data.js"), "studio gallery renders generated 0.84.0 data");
 });
