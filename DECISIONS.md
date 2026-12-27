@@ -2,6 +2,14 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0193: Site frontage moves to v0.85.0 with the shipped release (docs site v0.85.0, 2026-12-27)
+
+Date: 2026-12-27. Status: accepted.
+
+- **Frontage follows the shipped release.** The compiler, proof kernel, specs, README and generated data are already v0.85.0 on main. `docs/site-version.js` now sets `VERSION` and `SITE_RELEASE` to 0.85.0, all 56 static `data-velith-version` labels on 33 pages read v0.85.0, and the current-release prose listed in `website-update-v0.85.0.md` reads v0.85.0. Historical v0.82/v0.83/v0.84 sentences and the v0.84 proofs section stay unchanged.
+- **Guards pin both halves.** `scripts/check_site.mjs` sets `SITE_RELEASE`, the site frontage guard, the site release constant and the comment to 0.85.0, while the compiler package and README guards already expect 0.85.0 and the historical v0.84 proofs guard stays. The old release assertions in the v031-v081 Node tests now expect 0.85.0; historical roadmap loops and generated-data assertions stay.
+- **Stay in scope.** Specs, generated data (`built-data.js`, `proof-data.js`, `studio-gallery-data.js`, `playground-compiler.js`, `velith.js`), `home.css`, the OpenHunts and Launch Llama badges and the phone hero rules are untouched, and no new tag is created.
+
 ## D-0192: `pub` visibility, sorted-list predicate and text helpers (v0.85.0)
 
 Date: 2026-12-27. Status: accepted. Spec in `docs/spec/47-pub-visibility-sorted-lists-and-text-helpers.md`.

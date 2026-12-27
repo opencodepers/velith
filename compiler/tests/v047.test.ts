@@ -90,16 +90,16 @@ test("v0.47 CSRF, escaping, lifecycle, shared sessions and release wiring", () =
     "WebAuthn/passkeys",
     "Moderation and admin",
     "205 checks",
-    "v0.84.0",
+    "v0.85.0",
   ]) {
     assert.ok(authPage.includes(needle), `docs/auth.html contains ${needle}`);
   }
   const chatHtml = read("docs/chat.html");
-  for (const needle of ["v0.84.0", "sessions.json", "/account", "CSRF", "same generic page"]) {
+  for (const needle of ["v0.85.0", "sessions.json", "/account", "CSRF", "same generic page"]) {
     assert.ok(chatHtml.includes(needle), `docs/chat.html contains ${needle}`);
   }
   const deploy = read("docs/deploy.html");
-  for (const needle of ["v0.84.0", "sessions.json", "205 checks", "43 checks", "No multi-host clustering"]) {
+  for (const needle of ["v0.85.0", "sessions.json", "205 checks", "43 checks", "No multi-host clustering"]) {
     assert.ok(deploy.includes(needle), `docs/deploy.html contains ${needle}`);
   }
   const spec = read("docs/spec/23-auth.md");
@@ -151,4 +151,4 @@ test("v0.47 CSRF, escaping, lifecycle, shared sessions and release wiring", () =
   assert.ok(read("DECISIONS.md").includes("## D-0071:"), "DECISIONS records D-0071");
   const builtData = read("docs/built-data.js");
   assert.ok(builtData.includes("0.85.0"), "built-data version is 0.48.0");
-  assert.ok(read("docs/start.html").includes("v0.84.0"), "start page is v0.48.0");});
+  assert.ok(read("docs/start.html").includes("v0.85.0"), "start page is v0.48.0");});

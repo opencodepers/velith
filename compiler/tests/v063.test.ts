@@ -118,7 +118,7 @@ test("v0.63 workspace symbols, quick fixes, inlay hints, VS Code providers and d
   // editors page examples and honest open list
   const editors = read("docs/editors.html");
   for (const needle of [
-    "v0.84.0",
+    "v0.85.0",
     "workspace/symbol",
     "textDocument/codeAction",
     "textDocument/inlayHint",

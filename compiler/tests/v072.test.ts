@@ -525,7 +525,7 @@ test("v0.72 stdlib clip module, clip files, anim and motion demos and pages are 
     "Catmull-Rom",
     "WebGL point sprites",
     "point sprites",
-    "v0.84.0",
+    "v0.85.0",
     "390",
     'class="rail"',
     "style.css",
@@ -682,7 +682,7 @@ test("v0.72 spec, decisions, benchmark docs, built data and release notes are wi
     "1.82x",
     "1.83x",
     "480,000",
-    "v0.84.0",
+    "v0.85.0",
     "per-object",
     "packed",
   ]) {

@@ -105,7 +105,7 @@ test("v0.56 multi-process chat: shared append-only log, file bus, health, tests,
     ["auth", auth],
     ["ws", ws],
   ] as const) {
-    assert.ok(page.includes("v0.84.0"), `${name} page is v0.84.0`);
+    assert.ok(page.includes("v0.85.0"), `${name} page is v0.85.0`);
   }
   for (const needle of ["chat-log.jsonl", "chat-bus/", "bus_lock_healthy", "seq_read", "Sticky sessions"]) {
     assert.ok(chatHtml.includes(needle), `docs/chat.html contains ${needle}`);

@@ -120,7 +120,7 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
   const ops = read("docs/ops.html");
   for (const needle of [
     'class="rail"',
-    "v0.84.0",
+    "v0.85.0",
     "Verified-email gate",
     "Check your inbox",
     "email_verification_resent",
@@ -155,7 +155,7 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
   }
   const authPage = read("docs/auth.html");
   for (const needle of [
-    "v0.84.0",
+    "v0.85.0",
     "Check your inbox",
     "--unverified-expire-days",
     "Breached-password check",
@@ -172,7 +172,7 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
   }
   const emailPage = read("docs/email.html");
   for (const needle of [
-    "v0.84.0",
+    "v0.85.0",
     "Verified-email gate",
     "Check your inbox",
     "--unverified-expire-days",
@@ -265,4 +265,4 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
     assert.ok(read("DECISIONS.md").includes(`## ${d}:`), `DECISIONS records ${d}`);
   }
   assert.ok(read("docs/built-data.js").includes("0.85.0"), "built-data version is 0.85.0");
-  assert.ok(read("docs/start.html").includes("v0.84.0"), "start page is v0.84.0");});
+  assert.ok(read("docs/start.html").includes("v0.85.0"), "start page is v0.85.0");});

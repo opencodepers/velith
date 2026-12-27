@@ -17,6 +17,13 @@
 - [x] Add `scripts/check_site.mjs` guards for the footer link, target, image, alt, attributes, CSS and missing badge failure.
 - [x] Run `node scripts/check_site.mjs` and `node scripts/check_demos.mjs`; open PR, merge when green, verify the live footer at 1440 and 390 px with screenshots.
 
+## Site patch: v0.85.0 frontage update (2026-12-27)
+
+- [x] Move `docs/site-version.js` (`VERSION` and `SITE_RELEASE`), the 56 static `data-velith-version` labels on 33 pages and the listed current-release prose strings to v0.85.0; keep historical v0.82/v0.83/v0.84 prose and the v0.84 proofs section.
+- [x] Update `scripts/check_site.mjs` `SITE_RELEASE`, `siteFrontage` guard, site release constant and comment to 0.85.0; keep the compiler, README and historical proofs guards.
+- [x] Update the old release assertions in `compiler/tests` v031-v081 to 0.85.0; keep historical roadmap and generated-data assertions.
+- [x] Rebuild and verify generated data, run `check_site`, `check_demos` and the Node tests; open PR, merge when green, delete the branch and verify the live home and inner pages at 1440 and 390 px. No new tag.
+
 ## Site patch: v0.84.0 frontage update (2026-12-26)
 
 - [x] Move `docs/site-version.js` (`VERSION` and `SITE_RELEASE`), the 56 static `data-velith-version` labels on 33 pages and the listed current-release prose strings to v0.84.0; keep historical v0.82/v0.83 sentences.

@@ -211,7 +211,7 @@ test("v0.82.0 spec, decisions, docs and version are wired", () => {
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"));
   assert.ok(read("TASKS.md").includes("## Release v0.79.0 Scenes as code you can change"));
   assert.ok(read("docs/index.html").includes("cold night rain") && read("docs/index.html").includes("WebM"));
-  assert.ok(read("docs/start.html").includes("v0.84.0"));
+  assert.ok(read("docs/start.html").includes("v0.85.0"));
   const built = read("docs/built-data.js");
   assert.ok(built.includes('"version": "0.85.0"') && built.includes('"entryCount": 34'));
   assert.equal(JSON.parse(read("compiler/package.json")).version, "0.85.0");

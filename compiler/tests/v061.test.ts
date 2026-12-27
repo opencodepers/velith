@@ -123,7 +123,7 @@ test("v0.61 fixed-size signed audit witness, witness proofs, server fields and s
     'id="witness"',
     "holder can withhold",
     "not localization",
-    "0.84.0",
+    "0.85.0",
   ]) {
     assert.ok(anchorsHtml.includes(needle), `anchors.html covers ${needle}`);
   }

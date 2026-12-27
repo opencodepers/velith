@@ -131,7 +131,7 @@ test("v0.57 log rotation, replay across rotations, chat-gc and rendered-page cla
   // Docs: version, measured growth honesty and gc limits.
   for (const file of ["docs/chat.html", "docs/deploy.html", "docs/auth.html", "docs/ws.html"]) {
     const html = read(file);
-    assert.ok(html.includes("0.84.0"), `${file} is v0.84.0`);
+    assert.ok(html.includes("0.85.0"), `${file} is v0.85.0`);
     assert.ok(html.toLowerCase().includes("rotation"), `${file} mentions rotation`);
     assert.ok(!/no automatic (log )?rotation/i.test(html), `${file} does not claim there is no automatic rotation`);
   }
