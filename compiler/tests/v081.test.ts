@@ -86,7 +86,7 @@ test("v0.81 new proof rules reject false claims with the right error", () => {
 test("v0.81 explanations for the widened proofs and wallet stay in sync", () => {
   const wide = run(["explain", "--check", "../stdlib/wideproof.vel"]);
   assert.equal(wide.status, 0, wide.stderr);
-  assert.match(wide.stdout, /wideproof\.explain\.txt: 183 claims, 17 theorem\(s\)/);
+  assert.match(wide.stdout, /wideproof\.explain\.txt: 221 claims, 23 theorem\(s\)/);
   const wallet = run(["explain", "--check", "../examples/walletproof.vel"]);
   assert.equal(wallet.status, 0, wallet.stderr);
   assert.match(wallet.stdout, /walletproof\.explain\.txt: 21 claims, 3 theorem\(s\)/);

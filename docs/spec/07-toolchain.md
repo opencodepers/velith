@@ -204,7 +204,7 @@ The command is `velith` (run from source as `node compiler/src/cli.ts`).
 | `velith lint [--deny] [file\|dir ...]` | Report warnings with code, line, column and message; `--deny` makes them errors (exit 1). | Implemented (v0.8) |
 | `velith test [--filter <text>] [file\|dir ...]` | Find `#[test]` functions and run each on both back ends. | Implemented (v0.8) |
 | `velith add`, `remove`, `install`, `update`, `login`, `logout`, `publish`, `search`, `info` | Package manager commands. | Implemented (v0.18, completed v0.25) |
-| `velith repl` | Interactive prompt. | Planned (phase 2) |
+| `velith repl [--wasm]` | Line-based read-eval-print loop: stored top-level definitions, persistent `let`/`var`, expression auto-print, `:help`, `:reset`, `:show`, `:quit`; native by default. | Implemented (v0.87) |
 
 `scripts/install.sh` installs the compiler from a GitHub release archive on
 Linux and macOS into `~/.velith/bin` and prints the PATH line.

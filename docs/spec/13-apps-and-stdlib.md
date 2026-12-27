@@ -96,6 +96,9 @@ v0.85 adds four pure Velith text helpers (C and Wasm, ASCII byte semantics):
 | `text::trim_end` | `(String) -> String` | Removes trailing ASCII space, tab, LF and CR. Does not strip other Unicode spaces and leaves leading bytes alone. |
 | `text::split_lines` | `(String) -> List<String>` | Splits on LF; removes one CR just before LF. Empty input gives `[]`; a trailing LF adds no final empty line. A bare CR is not a line break and Unicode line separators are not recognized. |
 | `text::split_words` (v0.86) | `(String) -> List<String>` | Splits on runs of ASCII space, tab, LF and CR. Empty or whitespace-only input gives `[]`; other Unicode spaces are not separators. |
+| `text::starts_with` (v0.87) | `(String, String) -> Bool` | Byte prefix check; empty prefix is true; UTF-8 bytes only. |
+| `text::ends_with` (v0.87) | `(String, String) -> Bool` | Byte suffix check; empty suffix is true; UTF-8 bytes only. |
+| `text::replace_all` (v0.87) | `(String, String, String) -> String` | Replaces non-overlapping left-to-right byte matches; empty needle returns the input unchanged; no output cap. |
 | `text::indent_lines` (v0.86) | `(String, String) -> String` | Prefixes every LF-delimited line. `""` gives `""`; CRLF and a trailing LF are kept byte for byte; no prefix after a final LF; a bare CR is not a line break. |
 | `text::count_occurrences` (v0.86) | `(String, String) -> Int` | Counts non-overlapping byte matches; an empty needle gives 0. |
 

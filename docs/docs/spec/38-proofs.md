@@ -109,6 +109,7 @@ parses one JSON certificate and checks each step with exactly one named rule:
 | `list_induction` | combines a `nil` base and a `cons` step case into `forall xs. P(xs)` |
 | `bool_cases` | combines the cited `P(true)` and `P(false)` facts into `forall b: Bool. P(b)` |
 | `tree_induction` | combines the cited `P(leaf())` base and `forall n l r. P(l) -> P(r) -> P(node(n, l, r))` step into `forall t: Tree. P(t)` |
+| `chain_induction` | combines the cited `P(end())` base and `forall n: Nat. forall c: Chain. P(c) -> P(link(n, c))` step into `forall c: Chain. P(c)` (v0.87) |
 | `int_induction` | combines a `P(0)` base, an up step `forall x: Int. P(x) -> P(iadd(x, 1))` and a down step `forall x: Int. P(x) -> P(isub(x, 1))` into `forall x: Int. P(x)` (v0.84) |
 | `intro` | introduces the block's `given` variables and `assume` facts, then checks the block's target |
 
@@ -144,7 +145,8 @@ The trusted base is:
    `add`, `mul`, `len`, `append`, `reverse`, `sum`, `sum_pos`, `map_inc`,
    `map_inc2`, `sum_to`, `leq`, the v0.81 Bool operations (`not`, `andb`,
    `orb`), Int operations (`iadd`, `isub`, `ineg`, `imul`, `ileq`), Tree
-   model (`leaf()`, `node`, `tsize`, `tsum`, `tmirror`) and the v0.85
+   model (`leaf()`, `node`, `tsize`, `tsum`, `tmirror`), the v0.87 Chain
+   model (`end()`, `link`, `clen`, `cappend`) and the v0.85
    `sorted` predicate (true for nil and one element; otherwise the first
    adjacent `leq` pair and the rest of the list).
 2. The Velith compiler and Wasm runtime used to compile and execute the
@@ -158,10 +160,10 @@ There are no other axioms. The kernel's rules are the proof rules; the
 reduction table is the trusted definition of the spec functions. The kernel
 is not formally verified: its own correctness is trusted, and the compiler
 that compiles it is trusted. The formatted kernel is larger than the
-"few hundred lines" goal (3169 lines in v0.86; 3154 in v0.85; 3126 in v0.84; 2970 lines in
+"few hundred lines" goal (3379 lines in v0.87; 3169 in v0.86; 3154 in v0.85; 3126 in v0.84; 2970 lines in
 v0.81; 2347 after v0.73; 2220 before v0.73), so its size is reported honestly
 as part of the trusted base. No axioms and no trusted holes were added for
-Bool, Int, Tree, sorted lists or Int multiplication.
+Bool, Int, Tree, Chain, sorted lists or Int multiplication.
 
 ## 38.5 The maths library
 
@@ -192,8 +194,8 @@ Sorted lists (v0.85): only the `sorted` predicate, the `sorted_cons` cons
 step and the `[2, 1]` counterexample are checked. A `sort` or insertion-sort
 preservation theorem, a sorted-output/same-elements theorem and anything over
 `List<Int>`, `List<Bool>` or `List<Tree>` are not proved. General Int
-multiplication laws are proved since v0.86 (section 38.16); general enum
-induction remains open (Int addition commutativity is proved since v0.84).
+multiplication laws are proved since v0.86 (sections 38.16 and 38.17); general
+enum induction remains open (only the fixed Chain subset is checked since v0.87) (Int addition commutativity is proved since v0.84).
 
 ## 38.6 Commands
 
@@ -525,3 +527,35 @@ Not proved: Int division, remainder, ordering or exponent laws; machine
 overflow and 64-bit wraparound; `List<Int>` lemmas; general enum induction
 and arbitrary user-enum functions beyond the Tree bridge. The kernel `Int` is
 signed mathematical arithmetic. See spec chapter 48.
+
+
+## 38.17 v0.87 additions: Chain induction and more Int laws
+
+v0.87 adds the fixed second enum proof type `Chain` (`End | Link(Int, Chain)`) to
+`stdlib/proof.vel`, with kernel terms `end()` and `link(n, c)`, model
+functions `clen` and `cappend`, and the named rule `chain_induction`. The
+kernel grows from 3169 to **3379 formatted lines** with no new axiom or
+trusted hole. `stdlib/wideproof.vel` declares a real compiled `enum Chain`
+and functions `clen` and `cappend`; the Chain model bridge in
+`compiler/src/proof.ts` checks the enum shape and exact model equations and
+rejects drift with P013. The theorem `wide_chain_len_append` proves
+`clen(cappend(a, b)) == add(clen(a), clen(b))` by `chain_induction` (8 steps).
+
+Five more Int theorems are checked with the existing `imul`/`isub`/`iadd`
+reduction: `wide_int_mul_sub_distrib` (2 steps),
+`wide_int_mul_sub_distrib_left` (2), `wide_int_mul_neg_neg` (2),
+`wide_int_mul_neg_one` (2) and `wide_int_add_sub_right` (2). The file now
+checks **23 theorems / 136 steps** with **221 explanation claims**; all six
+proof files check **77 theorems / 539 steps**. False Int and Chain claims are
+rejected with P004.
+
+Honest open status: **general enum induction is not finished.** The kernel has
+a fixed type/term vocabulary and a fixed reduction table written in Velith; it
+cannot construct arbitrary enum datatypes, matchers or model-function
+equations at run time. General enum induction needs schema-driven
+constructors and model equations in the kernel. `Chain` is the strongest sound
+subset landed this turn: one fixed enum shape with a checked `chain_induction`
+rule and a compiled-source bridge, not a general rule for user enums. Still
+not proved: Int division, remainder, ordering or exponent laws; machine
+overflow; `List<Int>` lemmas; arbitrary user-enum functions. See spec chapter
+49.

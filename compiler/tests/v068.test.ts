@@ -151,7 +151,7 @@ fn main() {
 });
 
 test("v0.69 WebGL field demo, mat4 additions, version and spec mirrors are consistent", () => {
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.86.0");
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.87.0");
   for (const path of ["demos/glfield.vel", "docs/glfield.html", "docs/demos/glfield.wasm", "docs/demos/glfield.vel", "stdlib/mat4.vel"]) {
     assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), `${path} exists`);
   }

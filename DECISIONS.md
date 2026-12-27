@@ -2,6 +2,44 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0194: Chain induction subset, more Int laws, text helpers, E0338 and REPL (v0.87.0)
+
+Date: 2026-12-27. Status: accepted. Spec in `docs/spec/49-chain-induction-int-laws-text-helpers-e0338-and-repl.md`.
+
+- **General enum induction is still open, and the release says so.** The
+  kernel `stdlib/proof.vel` has a fixed type/term vocabulary and a fixed
+  reduction table; it cannot build constructors, matchers or reduction
+  equations for arbitrary user enums at run time. This turn ships the
+  strongest sound subset: the fixed `Chain` proof type (`End | Link(Int,
+  Chain)`), terms `end()`/`link(n, c)`, model functions `clen`/`cappend` and
+  the named `chain_induction` rule (3169 -> 3379 formatted lines, no new
+  axiom or trusted hole). `wide_chain_len_append` is kernel-checked in 8
+  steps, and the compiled-source Chain bridge rejects shape or equation drift
+  with P013. General `enum_induction` needs schema-driven constructors and
+  model equations in the kernel.
+- **Int laws reuse the fixed reductions.** Five laws are added with no
+  kernel reduction change: `wide_int_mul_sub_distrib` (2 steps),
+  `wide_int_mul_sub_distrib_left` (2), `wide_int_mul_neg_neg` (2),
+  `wide_int_mul_neg_one` (2) and `wide_int_add_sub_right` (2). Counts move to
+  23 theorems / 136 steps, 221 explanation claims, six files 77 / 539. False
+  Int and Chain claims fail P004.
+- **New stdlib helpers are byte-based.** `std::text` adds `starts_with`,
+  `ends_with` and `replace_all`; empty prefix/suffix is true, an empty needle
+  leaves the input unchanged, matches are non-overlapping left-to-right and
+  there is no output-size cap. Limits are in spec chapter 49.
+- **E0338 is a dedicated match-guard diagnostic.** A non-Bool guard emits
+  `error[E0338]: match guard must be `Bool`, found `Int`` with
+  `= help: write a Bool condition after `if`, for example `if n > 0`` from
+  the shared checker, so C and Wasm print the same text.
+- **REPL is simple and line-based.** `velith repl [--wasm]` stores top-level
+  definitions, persists `let`/`var` bindings, auto-wraps expressions in
+  `print(...)`, supports `:help`/`:reset`/`:show`/`:quit`, and compiles each
+  input through the normal checker and back end. It has no completion,
+  history, incremental compiler or in-REPL proof checking.
+- **Site frontage stays at v0.85.0 in this repo.** The website chat updates
+  the static labels from `website-update-v0.87.0.md`; the compiler, package,
+  editor and install scripts are 0.87.0.
+
 ## D-0193: Site frontage moves to v0.85.0 with the shipped release (docs site v0.85.0, 2026-12-27)
 
 Date: 2026-12-27. Status: accepted.
